@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+import { encode } from '@shared/signs/features'
+import { upsertSign } from '@shared/signs/library'
+import { smooth } from '@shared/signs/smooth'
+import type { Frame, Library, Point } from '@shared/signs/types'
+import { SignStream } from '../src/renderer/src/signs/reader'
+import { toHands } from '../src/renderer/src/signs/tracker'
+import { hold, jitter, move, place, shape } from './signs/synth'
+
+const gap = (t0: number, ms: number): Frame[] => Array.from({ length: ms / 40 }, (_, i) => ({ t: t0 + i * 40, hands: [] }))
+
+const still = (seed: number, j: number) => encode(jitter(hold(shape(seed), 500), 0.005, j))
+const wave = (seed: number, j: number) => encode(jitter(move(shape(seed), [0.3, 0.5], [0.6, 0.4], 900), 0.01, j))
+
+function library(): Library {
+  let lib: Library = { version: 1, signs: [] }
+  lib = upsertSign(lib, { text: 'thank you', kind: 'sign', examples: [1, 2, 3].map((j) => ({ frames: wave(1, j) })) }, 1)
+  lib = upsertSign(lib, { text: 'j', kind: 'letter', examples: [1, 2, 3].map((j) => ({ frames: still(11, j) })) }, 1)
+  lib = upsertSign(lib, { text: 'o', kind: 'letter', examples: [1, 2, 3].map((j) => ({ frames: still(12, j) })) }, 1)
+  return lib
+}
+
+const empty: Library = { version: 1, signs: [] }
+
+describe('SignStream', () => {
+  it('a taught sign and spelled letters come out as text', () => {
+    const s = new SignStream(library())
+    const feed = [...move(shape(1), [0.3, 0.5], [0.6, 0.4], 900), ...hold(place(shape(1), 0.6, 0.4), 500, 'right', 900), ...gap(1400, 400),
+      ...hold(place(shape(11), 0.5, 0.5), 600, 'right', 1800), ...hold(place(shape(12), 0.5, 0.5), 600, 'right', 2400), ...gap(3000, 400),
+      ...hold(place(shape(30), 0.5, 0.5), 600, 'right', 3400), ...gap(4000, 400)]
+    const events = feed.map((f) => s.push(f))
+    expect(s.text()).toBe('thank you Jo')
+    expect(events.filter((e) => e.added).map((e) => e.added!.text)).toEqual(['thank you', 'j', 'o'])
+    expect(events.some((e) => e.unsure)).toBe(true) // the unknown shape at the end
+    expect(events.some((e) => e.ended)).toBe(true)
+    expect(s.usedIds()).toHaveLength(3)
+  })
+
+  it('an empty library types nothing', () => {
+    const s = new SignStream(empty)
+    hold(shape(1), 800).forEach((f) => s.push(f))
+    expect(s.text()).toBe('')
+    expect(s.usedIds()).toEqual([])
+  })
+
+  it('lowering the hands after a hold is not reported as unsure', () => {
+    const s = new SignStream(library())
+    const feed = [...hold(place(shape(11), 0.5, 0.5), 600),
+      ...move(shape(11), [0.5, 0.5], [0.5, 0.9], 400, 'right', 640), ...gap(1080, 400)]
+    const events = feed.map((f) => s.push(f))
+    expect(s.text()).toBe('J')
+    expect(events.filter((e) => e.unsure)).toEqual([])
+  })
+
+  it('one picture with the wrong side label changes nothing', () => {
+    const feed = [...hold(place(shape(11), 0.5, 0.5), 600), ...gap(640, 400)]
+    feed[3] = { t: feed[3].t, hands: [{ ...feed[3].hands[0], side: 'left' }] }
+    const s = new SignStream(library())
+    feed.forEach((f) => s.push(f))
+    expect(s.text()).toBe('J')
+  })
+})
+
+describe('smooth', () => {
+  const at = (x: number): Point[] => Array.from({ length: 21 }, (): Point => [x, 2 * x, 3 * x])
+
+  it('averages each hand by side over the pictures that have it', () => {
+    const out = smooth([
+      { t: 0, hands: [{ side: 'right', points: at(1) }, { side: 'left', points: at(10) }] },
+      { t: 40, hands: [{ side: 'right', points: at(2) }] },
+      { t: 80, hands: [{ side: 'left', points: at(20) }, { side: 'right', points: at(3) }] }
+    ])
+    expect(out.t).toBe(80)
+    expect(out.hands.map((h) => h.side)).toEqual(['left', 'right'])
+    expect(out.hands[0].points[0]).toEqual([15, 30, 45])
+    expect(out.hands[1].points[20]).toEqual([2, 4, 6])
+  })
+
+  it('does not keep a hand that has left, and copes with no pictures of a hand', () => {
+    const out = smooth([{ t: 0, hands: [{ side: 'right', points: at(1) }] }, { t: 40, hands: [] }])
+    expect(out).toEqual({ t: 40, hands: [] })
+  })
+})
+
+describe('toHands', () => {
+  const marks = (x: number) => Array.from({ length: 21 }, () => ({ x, y: 0.5, z: 0.1, visibility: 1 }))
+  const said = (categoryName: string, score: number) => [{ categoryName, score, index: 0, displayName: '' }]
+
+  it('names each hand as the signer’s own, on the unmirrored camera picture', () => {
+    const [hand] = toHands({ landmarks: [marks(0.5)], handedness: [said('Left', 0.9)] }, 1)
+    expect(hand.side).toBe('left')
+  })
+
+  it('puts points in square units', () => {
+    const [hand] = toHands({ landmarks: [marks(0.5)], handedness: [said('Right', 0.9)] }, 2)
+    expect(hand.points[0]).toEqual([1, 0.5, 0.2])
+  })
+
+  it('never gives two hands the same side, keeping the surer one', () => {
+    const hands = toHands({ landmarks: [marks(0.1), marks(0.9)], handedness: [said('Right', 0.6), said('Right', 0.8)] }, 1)
+    expect(hands).toHaveLength(1)
+    expect(hands[0].points[0][0]).toBe(0.9)
+  })
+})

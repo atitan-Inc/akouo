@@ -2,11 +2,18 @@ import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/inter'
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import type { Frame } from '@shared/signs/types'
 import type { StatusEvent } from '@shared/types'
+import { makeT } from './i18n'
 import { Recorder, VideoRecorder, chime } from './recorder'
+import { SignCamera, SignStream, TrackerMissing } from './signs/reader'
 import './overlay.css'
 
 const BARS = 15
+const UNSURE_MS = 900
+const SHOWN = 24 // letters of signed text that fit in the pill
+
+type Signing = { camera: SignCamera; stream: SignStream; startedAt: number }
 
 function Overlay() {
   const [status, setStatus] = useState<StatusEvent>({ state: 'idle' })
@@ -15,12 +22,71 @@ function Overlay() {
   const camera = useRef(new VideoRecorder())
   const preview = useRef<HTMLVideoElement>(null)
   const [watching, setWatching] = useState(false)
+  const signing = useRef<Signing | null>(null)
+  const [signed, setSigned] = useState('')
+  const [unsure, setUnsure] = useState(false)
+  const unsureTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [language, setLanguage] = useState('en')
+  const t = makeT(language)
+  const words = useRef(t) // for the handlers below, which are set up once
+  words.current = t
   const sounds = useRef(true)
   const raf = useRef(0)
 
   useEffect(() => {
     const api = window.akouo
+    void api.settings.get().then((s) => setLanguage(s.uiLanguage))
+    // Turns the signing camera off and forgets what was on screen.
+    const endSigning = () => {
+      signing.current?.camera.stop()
+      signing.current = null
+      clearTimeout(unsureTimer.current)
+      setUnsure(false)
+      setWatching(false)
+    }
     const offs = [
+      api.settings.onChange((s) => setLanguage(s.uiLanguage)),
+      api.recorder.onStartSigning(async ({ cameraId, library }) => {
+        endSigning()
+        setSigned('')
+        const session = { camera: new SignCamera(), stream: new SignStream(library), startedAt: performance.now() }
+        signing.current = session
+        const failed = async (e: Error) => {
+          if (signing.current !== session) return // stopped or cancelled meanwhile
+          endSigning()
+          await api.recorder.fail(e instanceof TrackerMissing ? words.current('sign.trackerMissing') : e.message)
+        }
+        const read = (frame: Frame) => {
+          const result = session.stream.push(frame)
+          if (result.added) {
+            setSigned(session.stream.text())
+            setUnsure(false)
+          }
+          if (result.unsure) {
+            clearTimeout(unsureTimer.current)
+            setUnsure(true)
+            unsureTimer.current = setTimeout(() => setUnsure(false), UNSURE_MS)
+          }
+        }
+        try {
+          const stream = await session.camera.start(cameraId, read, failed)
+          if (signing.current !== session) return
+          setWatching(true)
+          if (preview.current) preview.current.srcObject = stream
+        } catch (e) {
+          await failed(e as Error)
+        }
+      }),
+      // Every stop is answered, even with nothing: akouo is waiting for it.
+      api.recorder.onStopSigning(async () => {
+        const session = signing.current
+        endSigning()
+        await api.recorder.submitSigned(
+          session?.stream.text() ?? '',
+          session ? performance.now() - session.startedAt : 0,
+          session?.stream.usedIds() ?? []
+        )
+      }),
       api.dictation.onStatus(setStatus),
       api.recorder.onStart(async ({ microphoneId, playSounds }) => {
         sounds.current = playSounds
@@ -65,10 +131,13 @@ function Overlay() {
         cancelAnimationFrame(raf.current)
         await recorder.current.cancel()
         camera.current.cancel()
-        setWatching(false)
+        endSigning()
       })
     ]
-    return () => offs.forEach((off) => off())
+    return () => {
+      endSigning()
+      offs.forEach((off) => off())
+    }
   }, [])
 
   const { state } = status
@@ -90,17 +159,25 @@ function Overlay() {
       : ''
   // Keeps the preview attached when the pill re-renders.
   useEffect(() => {
-    if (preview.current && camera.current.stream && preview.current.srcObject !== camera.current.stream) preview.current.srcObject = camera.current.stream
+    const live = signing.current?.camera.stream ?? camera.current.stream
+    if (preview.current && live && preview.current.srcObject !== live) preview.current.srcObject = live
   })
   return (
-    <div className={`pill pill-${state}${status.silent ? ' pill-silent' : ''}`}>
+    <div className={`pill pill-${state}${status.silent || status.signing ? ' pill-camera' : ''}`}>
       {state === 'recording' && status.silent && (
         <div className="silent">
           <video ref={preview} className={`cam ${watching ? 'on' : ''}`} autoPlay muted playsInline />
           <span className="label">Silent · reading lips</span>
         </div>
       )}
-      {state === 'recording' && !status.silent && (
+      {state === 'recording' && status.signing && (
+        <div className="silent">
+          <video ref={preview} className={`cam ${watching ? 'on' : ''}`} autoPlay muted playsInline />
+          {/* the end of the text, which is the part being signed now */}
+          <span className="label">{unsure ? t('sign.unsure') : signed.length > SHOWN ? `…${signed.slice(-SHOWN)}` : signed || t('sign.pill')}</span>
+        </div>
+      )}
+      {state === 'recording' && !status.silent && !status.signing && (
         <div className="bars">
           {levels.map((l, i) => (
             <span key={i} style={{ height: `${Math.round(6 + l * 26)}px` }} />

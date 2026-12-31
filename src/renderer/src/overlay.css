@@ -11,7 +11,8 @@ body { font-family: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 8px 24px rgb(0 0 0 / 0.3);
   transition: all 160ms ease;
 }
-.pill-error { border-color: rgb(242 194 91 / 0.7); }
+.pill-error { border-color: rgb(242 194 91 / 0.7); height: auto; min-height: 44px; max-width: 240px; padding: 3px 12px; border-radius: 22px; }
+.pill-error .label.small { font-size: 11px; }  /* long messages must fit the small window */
 .bars { display: flex; align-items: center; gap: 3px; height: 30px; }
 .bars span { width: 3.5px; border-radius: 2px; background: #f9f9f9; transition: height 60ms linear; }
 .working { display: flex; gap: 6px; }
@@ -25,6 +26,6 @@ body { font-family: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 
 .silent { display: flex; align-items: center; gap: 10px; }
 .cam { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; transform: scaleX(-1); background: #222; border: 1.5px solid rgb(255 255 255 / 0.5); opacity: 0.4; }
 .cam.on { opacity: 1; }
-.pill-silent.pill-recording { padding-left: 6px; }
+.pill-camera.pill-recording { padding-left: 6px; }
 .working { align-items: center; }
 .label.small.wait { margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }

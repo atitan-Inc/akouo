@@ -23,5 +23,6 @@
     "src/shared/**/*",
     "tests/**/*",
     "vitest.config.mts"
-  ]
+  ],
+  "exclude": ["tests/signs-reader.test.ts"]
 }

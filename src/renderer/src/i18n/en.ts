@@ -230,7 +230,11 @@ export const en = {
   'set.historyUnlimited': 'Everything',
   'set.openData': 'Open data folder',
   'set.saved': 'Saved',
-  'set.shortcutFailed': 'That shortcut is taken by another app. Try a different one.'
+  'set.shortcutFailed': 'That shortcut is taken by another app. Try a different one.',
+
+  'sign.pill': 'Signing',
+  'sign.unsure': 'Not sure',
+  'sign.trackerMissing': 'akouo couldn’t load its hand tracker. Reinstall akouo, or run npm run setup:hands if you built it yourself.'
 }
 
 export type StringKey = keyof typeof en
