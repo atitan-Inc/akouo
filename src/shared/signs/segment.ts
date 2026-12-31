@@ -13,6 +13,9 @@ export const STILL = 0.08 // the most a still hand moves or changes, in palm siz
 export const WORD_GAP_MS = 1000 // keeping still this long after a sign ends the word
 
 const STILL_OVER_MS = 100 // how far back a picture is compared to judge stillness
+const SAME_PLACE = 0.5 // a hand this near where one just was, in palm sizes, is that hand
+
+type Seen = { hand: HandFrame; t: number }
 
 /** The most any point of a hand moved against its wrist, in palm sizes. */
 function shapeChange(a: HandFrame, b: HandFrame): number {
@@ -23,6 +26,27 @@ function shapeChange(a: HandFrame, b: HandFrame): number {
     most = Math.max(most, Math.hypot(to[i] - from[i], to[i + 1] - from[i + 1], to[i + 2] - from[i + 2]))
   }
   return most
+}
+
+/**
+ * The hands now, along with any lost only a moment ago, which count as staying put.
+ * A hand keeps the side it had where it was, so a wrong left or right label changes nothing.
+ */
+function follow(before: Seen[], frame: Frame): Seen[] {
+  const lost = before.filter((s) => frame.t - s.t < GONE_MS)
+  const take = (at: number) => (at < 0 ? undefined : lost.splice(at, 1)[0].hand.side)
+  const away = (from: HandFrame, to: HandFrame) => travel({ t: 0, hands: [from] }, { t: 0, hands: [{ ...to, side: from.side }] })
+  // first by place, then by label for a hand that has moved
+  const placed = frame.hands.map((hand) => {
+    const distances = lost.map((s) => away(s.hand, hand))
+    const nearest = Math.min(...distances)
+    return { hand, side: nearest <= SAME_PLACE ? take(distances.indexOf(nearest)) : undefined }
+  })
+  const now = placed.map(({ hand, side }) => ({
+    hand: { side: side ?? take(lost.findIndex((s) => s.hand.side === hand.side)) ?? hand.side, points: hand.points },
+    t: frame.t
+  }))
+  return [...now, ...lost]
 }
 
 /** Whether no hand arrived, left, moved or changed shape between two pictures. */
@@ -44,9 +68,9 @@ export interface Found {
 export class Segmenter {
   private open: Frame[] = [] // the pictures of the sign being made
   private recent: Frame[] = [] // the last moment's pictures, to judge stillness
-  private lastSeen = new Map<HandFrame['side'], { hand: HandFrame; t: number }>()
+  private seen: Seen[] = [] // the hands of the last moment
   private stillSince: number | null = null
-  private heldSince: number | null = null // set after a hold closed a sign, until the hands move
+  private held: Frame | null = null // the pose that closed a sign by holding, until the hands leave it
   private afterHold = false // the open sign began by moving on from a hold
   private saidDown = true // nothing to announce until a hand has been seen
 
@@ -55,14 +79,15 @@ export class Segmenter {
   }
 
   private withHands(frame: Frame): Found {
-    const still = this.isStill(frame)
-    if (this.heldSince !== null) {
-      if (still) {
-        if (this.saidDown || frame.t - this.heldSince < WORD_GAP_MS) return {}
+    const { now, still } = this.look(frame)
+    if (this.held !== null) {
+      // compared with the held pose too, so that a slow change adds up
+      if (still && same(this.held, now)) {
+        if (this.saidDown || frame.t - this.held.t < WORD_GAP_MS) return {}
         this.saidDown = true
         return { handsDown: true }
       }
-      this.heldSince = null
+      this.held = null
       this.afterHold = true
     }
     if (this.open.length === 0) this.saidDown = false
@@ -70,19 +95,19 @@ export class Segmenter {
     const start = this.open[0].t
 
     if (this.stillSince !== null && frame.t - Math.max(this.stillSince, start) >= HOLD_MS) {
-      this.heldSince = frame.t
+      this.held = now
       return this.close(this.open)
     }
     return frame.t - start >= MAX_MS ? this.close(this.open) : {}
   }
 
   private withoutHands(frame: Frame): Found {
-    const last = Math.max(...[...this.lastSeen.values()].map((s) => s.t)) // -Infinity if none
+    const last = Math.max(...this.seen.map((s) => s.t)) // -Infinity if none
     if (last === -Infinity || frame.t - last < GONE_MS) {
       // a short loss: keep the picture as part of the sign and carry on
       if (this.open.length > 0) this.open.push(frame)
       const tooLong = this.open.length > 0 && frame.t - this.open[0].t >= MAX_MS
-      return tooLong ? this.close(this.open) : {}
+      return tooLong ? this.close(this.open.filter((f) => f.t <= last)) : {}
     }
     const leaving = this.afterHold
     const result: Found = this.close(this.open.filter((f) => f.t <= last))
@@ -90,18 +115,16 @@ export class Segmenter {
     if (!this.saidDown) result.handsDown = true
     this.saidDown = true
     this.recent = []
-    this.lastSeen.clear()
+    this.seen = []
     this.stillSince = null
-    this.heldSince = null
+    this.held = null
     return result
   }
 
   /** Compares this picture with the one a moment ago, and notes when stillness began. */
-  private isStill(frame: Frame): boolean {
-    // a hand lost for a moment counts as staying where it was
-    for (const hand of frame.hands) this.lastSeen.set(hand.side, { hand, t: frame.t })
-    const hands = [...this.lastSeen.values()].filter((s) => frame.t - s.t < GONE_MS).map((s) => s.hand)
-    const now = { t: frame.t, hands }
+  private look(frame: Frame): { now: Frame; still: boolean } {
+    this.seen = follow(this.seen, frame)
+    const now = { t: frame.t, hands: this.seen.map((s) => s.hand) }
 
     this.recent.push(now)
     while (this.recent.length > 1 && this.recent[1].t <= frame.t - STILL_OVER_MS) this.recent.shift()
@@ -109,7 +132,7 @@ export class Segmenter {
     // until there is a picture old enough to compare with, nothing is known to be still
     const still = before.t <= frame.t - STILL_OVER_MS && same(before, now)
     this.stillSince = still ? (this.stillSince ?? before.t) : null
-    return still
+    return { now, still }
   }
 
   private close(frames: Frame[]): Found {

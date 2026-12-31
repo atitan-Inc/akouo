@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { GONE_MS, HOLD_MS, MAX_MS, MIN_MS, Segmenter, STILL, WORD_GAP_MS } from '@shared/signs/segment'
+import { handShape } from '@shared/signs/features'
 import { hold, move, place, shape } from './signs/synth'
-import type { Frame } from '@shared/signs/types'
+import type { Frame, Point } from '@shared/signs/types'
 
 function run(frames: Frame[]) {
   const segmenter = new Segmenter()
@@ -141,4 +142,49 @@ describe('finding signs', () => {
     expect(found).toHaveLength(2)
     expect(found.map((o) => o.leaving)).toEqual([undefined, undefined])
   })
+
+  it('one picture with the wrong left or right does not type a held letter twice', () => {
+    const frames = hold(shape(1), 2000)
+    frames[30].hands = [{ ...frames[30].hands[0], side: 'left' }]
+    expect(segments(frames)).toHaveLength(1)
+  })
+
+  it('nor when two hands swap labels for one picture', () => {
+    const left = hold(place(shape(2), 0.7, 0.5), 2000, 'left')
+    const frames = hold(place(shape(1), 0.3, 0.5), 2000).map((f, i) => ({ t: f.t, hands: [...f.hands, ...left[i].hands] }))
+    frames[30].hands = frames[30].hands.map((h) => ({ ...h, side: h.side === 'left' ? 'right' : 'left' }))
+    expect(segments(frames)).toHaveLength(1)
+  })
+
+  it('notices a hand that slowly takes a new shape', () => {
+    const a = place(shape(11), 0.5, 0.5), b = place(shape(12), 0.5, 0.5)
+    const morph: Frame[] = Array.from({ length: 75 }, (_, i) => {
+      const part = (i + 1) / 75
+      const points = a.map(([x, y, z], j): Point => [x + (b[j][0] - x) * part, y + (b[j][1] - y) * part, z + (b[j][2] - z) * part])
+      return { t: 600 + (i + 1) * 40, hands: [{ side: 'right', points }] }
+    })
+    const found = segments([...hold(a, 600), ...morph, ...hold(b, 1000, 'right', 3640)])
+    expect(found.length).toBeGreaterThanOrEqual(2)
+    const last = found[found.length - 1]
+    const end = handShape(last[last.length - 1].hands[0].points)
+    handShape(b).forEach((v, i) => expect(Math.abs(end[i] - v)).toBeLessThanOrEqual(STILL))
+  })
+
+  it('notices a hand that slowly slides along', () => {
+    const slid = move(shape(1), [0.5, 0.5], [0.6, 0.5], 3000, 'right', 600) // one palm in 3 s
+    const found = segments([...hold(place(shape(1), 0.5, 0.5), 600), ...slid, ...hold(place(shape(1), 0.6, 0.5), 1000, 'right', 3600)])
+    expect(found.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('types each of three held letters once', () => {
+    const a = place(shape(11), 0.5, 0.5), b = place(shape(12), 0.5, 0.5)
+    expect(segments([...hold(a, 600), ...hold(b, 600, 'right', 640), ...hold(a, 600, 'right', 1280)])).toHaveLength(3)
+  })
+
+  it('a sign cut at the longest length during a short loss ends at a hand', () => {
+    const frames = move(shape(1), [0, 0.5], [30, 0.5], 5960)
+    const [sign] = segments([...frames, ...nothing(6000, 2)])
+    expect(sign).toEqual(frames)
+  })
 })
+
