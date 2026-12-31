@@ -108,4 +108,37 @@ describe('finding signs', () => {
     expect(sign[sign.length - 1].t - sign[0].t).toBeGreaterThanOrEqual(MAX_MS)
     expect(sign[sign.length - 1].t - sign[0].t).toBeLessThan(MAX_MS + 40)
   })
+
+  it('marks the movement of lowering the hand after a held letter as leaving', () => {
+    const frames = [
+      ...hold(place(shape(11), 0.5, 0.5), 600),
+      ...move(shape(11), [0.5, 0.5], [0.5, 0.8], 240, 'right', 600),
+      ...nothing(880, 10) // 400 ms
+    ]
+    const out = run(frames)
+    const found = out.filter((o) => o.segment)
+    expect(found).toHaveLength(2)
+    expect(found[0].leaving).toBeUndefined()
+    expect(found[1].leaving).toBe(true)
+    expect(out.filter((o) => o.handsDown)).toHaveLength(1)
+  })
+
+  it('does not mark a sign cut off by the hands leaving, with no hold before it', () => {
+    const out = run([...move(shape(1), [0.3, 0.5], [0.6, 0.5], 600), ...nothing(640, 10)])
+    const found = out.filter((o) => o.segment)
+    expect(found).toHaveLength(1)
+    expect(found[0].leaving).toBeUndefined()
+  })
+
+  it('does not mark a later movement that ends in its own hold', () => {
+    const out = run([
+      ...hold(place(shape(11), 0.3, 0.5), 600),
+      ...move(shape(11), [0.3, 0.5], [0.6, 0.5], 600, 'right', 600),
+      ...hold(place(shape(11), 0.6, 0.5), 600, 'right', 1200),
+      ...nothing(1840, 10)
+    ])
+    const found = out.filter((o) => o.segment)
+    expect(found).toHaveLength(2)
+    expect(found.map((o) => o.leaving)).toEqual([undefined, undefined])
+  })
 })

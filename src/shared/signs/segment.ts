@@ -34,19 +34,27 @@ function same(a: Frame, b: Frame): boolean {
   })
 }
 
+/** What one picture can lead to. */
+export interface Found {
+  segment?: Frame[]
+  leaving?: true // the segment is probably just the hands being lowered after a hold
+  handsDown?: true
+}
+
 export class Segmenter {
   private open: Frame[] = [] // the pictures of the sign being made
   private recent: Frame[] = [] // the last moment's pictures, to judge stillness
   private lastSeen = new Map<HandFrame['side'], { hand: HandFrame; t: number }>()
   private stillSince: number | null = null
   private heldSince: number | null = null // set after a hold closed a sign, until the hands move
+  private afterHold = false // the open sign began by moving on from a hold
   private saidDown = true // nothing to announce until a hand has been seen
 
-  push(frame: Frame): { segment?: Frame[]; handsDown?: true } {
+  push(frame: Frame): Found {
     return frame.hands.length > 0 ? this.withHands(frame) : this.withoutHands(frame)
   }
 
-  private withHands(frame: Frame): { segment?: Frame[]; handsDown?: true } {
+  private withHands(frame: Frame): Found {
     const still = this.isStill(frame)
     if (this.heldSince !== null) {
       if (still) {
@@ -55,6 +63,7 @@ export class Segmenter {
         return { handsDown: true }
       }
       this.heldSince = null
+      this.afterHold = true
     }
     if (this.open.length === 0) this.saidDown = false
     this.open.push(frame)
@@ -67,7 +76,7 @@ export class Segmenter {
     return frame.t - start >= MAX_MS ? this.close(this.open) : {}
   }
 
-  private withoutHands(frame: Frame): { segment?: Frame[]; handsDown?: true } {
+  private withoutHands(frame: Frame): Found {
     const last = Math.max(...[...this.lastSeen.values()].map((s) => s.t)) // -Infinity if none
     if (last === -Infinity || frame.t - last < GONE_MS) {
       // a short loss: keep the picture as part of the sign and carry on
@@ -75,7 +84,9 @@ export class Segmenter {
       const tooLong = this.open.length > 0 && frame.t - this.open[0].t >= MAX_MS
       return tooLong ? this.close(this.open) : {}
     }
-    const result: { segment?: Frame[]; handsDown?: true } = this.close(this.open.filter((f) => f.t <= last))
+    const leaving = this.afterHold
+    const result: Found = this.close(this.open.filter((f) => f.t <= last))
+    if (leaving && result.segment) result.leaving = true
     if (!this.saidDown) result.handsDown = true
     this.saidDown = true
     this.recent = []
@@ -101,8 +112,9 @@ export class Segmenter {
     return still
   }
 
-  private close(frames: Frame[]): { segment?: Frame[] } {
+  private close(frames: Frame[]): Found {
     this.open = []
+    this.afterHold = false
     const long = frames.length > 0 && frames[frames.length - 1].t - frames[0].t >= MIN_MS
     return long ? { segment: frames } : {}
   }
