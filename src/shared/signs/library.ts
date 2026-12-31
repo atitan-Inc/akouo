@@ -1,0 +1,137 @@
+// Changes to the library of taught signs, and the check on a signs file before it is used.
+//
+// Nothing here changes a library it is given: every edit returns a new one. The edits refuse
+// whatever parseLibrary would refuse, so what is saved can always be opened again.
+import { FEATURES, STEPS } from './features'
+import type { Example, Library, Sign } from './types'
+
+export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
+export const MAX_SIGNS = 2000
+export const MAX_EXAMPLES = 12
+const MAX_TEXT = 200
+
+const NOT_A_SIGNS_FILE = 'This isn’t an akouo signs file.'
+const NEWER_VERSION = 'This signs file was made by a newer version of akouo.'
+const DAMAGED = 'This signs file is damaged, so it can’t be opened.'
+const TOO_MANY = `akouo can keep up to ${MAX_SIGNS} signs.`
+
+/** The text as it is kept: trimmed, and lower case for a letter. */
+function cleanText(text: unknown, kind: Sign['kind']): string {
+  const trimmed = typeof text === 'string' ? text.trim() : ''
+  if (!trimmed) throw new Error('A sign needs some text to type.')
+  if (trimmed.length > MAX_TEXT) throw new Error(`A sign’s text can be up to ${MAX_TEXT} characters.`)
+  if (kind === 'sign') return trimmed
+  const letter = trimmed.toLowerCase()
+  if (letter.length !== 1 || !ALPHABET.includes(letter)) throw new Error('A letter must be one letter from a to z.')
+  return letter
+}
+
+/** A copy of one example, if it is STEPS rows of FEATURES numbers. */
+function cleanExample(example: unknown): Example {
+  const frames = (example as Partial<Example> | null)?.frames
+  const whole =
+    Array.isArray(frames) &&
+    frames.length === STEPS &&
+    frames.every((row) => Array.isArray(row) && row.length === FEATURES && row.every((n) => Number.isFinite(n)))
+  if (!whole) throw new Error('A recording of a sign is damaged.')
+  return { frames: frames.map((row) => [...row]) }
+}
+
+function newId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID()
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+/** Whether `other` is the one sign kept for the same letter as `sign`. */
+function sameLetter(sign: Sign, other: Sign): boolean {
+  return sign.kind === 'letter' && other.kind === 'letter' && sign.text === other.text
+}
+
+/** Puts `sign` where `old` was, or at the end, and drops any other sign for the same letter. */
+function place(lib: Library, sign: Sign, old: Sign | undefined): Library {
+  const signs = old ? lib.signs.map((s) => (s === old ? sign : s)) : [...lib.signs, sign]
+  return { ...lib, signs: signs.filter((s) => s === sign || !sameLetter(sign, s)) }
+}
+
+export function upsertSign(
+  lib: Library,
+  input: { id?: string; text: string; kind: Sign['kind']; examples: Example[] },
+  now: number
+): Library {
+  const text = cleanText(input.text, input.kind)
+  const examples = input.examples.slice(-MAX_EXAMPLES).map(cleanExample)
+  const old =
+    lib.signs.find((s) => s.id === input.id) ??
+    lib.signs.find((s) => input.kind === 'letter' && s.kind === 'letter' && s.text === text)
+  if (!old && lib.signs.length >= MAX_SIGNS) throw new Error(TOO_MANY)
+  const kept = old ?? { id: input.id || newId(), createdAt: now }
+  return place(lib, { ...kept, text, kind: input.kind, examples }, old)
+}
+
+export function removeSign(lib: Library, id: string): Library {
+  return { ...lib, signs: lib.signs.filter((s) => s.id !== id) }
+}
+
+export function renameSign(lib: Library, id: string, text: string): Library {
+  const old = lib.signs.find((s) => s.id === id)
+  if (!old) return lib
+  return place(lib, { ...old, text: cleanText(text, old.kind) }, old)
+}
+
+/** Notes that a sign was just used. */
+export function touch(lib: Library, id: string, now: number): Library {
+  return { ...lib, signs: lib.signs.map((s) => (s.id === id ? { ...s, lastUsedAt: now } : s)) }
+}
+
+export function lettersTaught(lib: Library): string[] {
+  return lib.signs
+    .filter((s) => s.kind === 'letter')
+    .map((s) => s.text)
+    .sort()
+}
+
+/** A copy of one sign from a file, holding only the fields akouo knows. */
+function parseSign(value: unknown): Sign {
+  const { id, text, kind, examples, createdAt, lastUsedAt } = (value ?? {}) as Record<string, unknown>
+  const known =
+    typeof id === 'string' &&
+    id !== '' &&
+    (kind === 'sign' || kind === 'letter') &&
+    Array.isArray(examples) &&
+    examples.length <= MAX_EXAMPLES &&
+    Number.isFinite(createdAt) &&
+    (lastUsedAt === undefined || Number.isFinite(lastUsedAt))
+  if (!known) throw new Error(DAMAGED)
+  const sign: Sign = {
+    id,
+    text: cleanText(text, kind),
+    kind,
+    examples: examples.map(cleanExample),
+    createdAt: createdAt as number
+  }
+  if (lastUsedAt !== undefined) sign.lastUsedAt = lastUsedAt as number
+  return sign
+}
+
+/** Reads a signs file. Throws, with a message to show the person, if anything in it is wrong. */
+export function parseLibrary(json: string): Library {
+  let data: unknown
+  try {
+    data = JSON.parse(json)
+  } catch {
+    throw new Error(NOT_A_SIGNS_FILE)
+  }
+  const { version, signs } = (data ?? {}) as Record<string, unknown>
+  if (typeof version === 'number' && version > 1) throw new Error(NEWER_VERSION)
+  if (version !== 1 || !Array.isArray(signs)) throw new Error(NOT_A_SIGNS_FILE)
+  if (signs.length > MAX_SIGNS) throw new Error(TOO_MANY)
+
+  let clean: Sign[]
+  try {
+    clean = signs.map(parseSign)
+  } catch {
+    throw new Error(DAMAGED) // one message for the whole file, whichever sign is wrong
+  }
+  if (new Set(clean.map((s) => s.id)).size !== clean.length) throw new Error(DAMAGED)
+  return { version: 1, signs: clean }
+}
