@@ -76,6 +76,8 @@ describe('match', () => {
     expect(match({ version: 1, signs: [] }, wave(1, 1))).toBeNull()
     expect(MIN_EXAMPLES).toBe(2)
     expect(match({ version: 1, signs: [sign('one', [wave(1, 1)])] }, wave(1, 2))).toBeNull() // one example is not enough
+    // even its own example, at distance 0, so only the rule on examples can refuse it
+    expect(match({ version: 1, signs: [sign('one', [wave(1, 1)])] }, wave(1, 1))).toBeNull()
     expect(match({ version: 1, signs: [sign('x', [wave(1, 1), wave(1, 2)])] }, [])).toBeNull()
   })
 
@@ -84,6 +86,45 @@ describe('match', () => {
     const lib = { version: 1 as const, signs: [sign('a', [still(11, 1), still(11, 2), still(11, 3)], 'letter'), sign('b', [still(12, 1), still(12, 2), still(12, 3)], 'letter')] }
     expect(match(lib, still(11, 9))?.sign.text).toBe('a')
     expect(match(lib, still(13, 9))).toBeNull()
+  })
+})
+
+describe('damaged examples', () => {
+  const lib = (...signs: Sign[]) => ({ version: 1 as const, signs })
+  const narrow = wave(1, 2).map((row) => row.slice(0, 10))
+  const wide = wave(1, 2).map((row) => [...row, 0])
+
+  it('a sign with an empty example does not accept anything', () => {
+    const damaged = lib(sign('x', [wave(1, 1), []]))
+    expect(match(damaged, wave(7, 1))).toBeNull()
+    expect(match(damaged, [])).toBeNull()
+    expect(tooClose(damaged, [{ frames: wave(7, 1) }])).toBeNull()
+  })
+
+  it('an empty example is left out, and the good ones still work', () => {
+    const damaged = sign('x', [wave(1, 1), [], wave(1, 2), wave(1, 3)])
+    expect(threshold(damaged)).toBe(threshold(sign('x', [wave(1, 1), wave(1, 2), wave(1, 3)])))
+    expect(match(lib(damaged), wave(1, 9))?.sign.text).toBe('x')
+    expect(match(lib(damaged), wave(7, 1))).toBeNull()
+    expect(match(lib(damaged), [])).toBeNull()
+  })
+
+  it('rows of the wrong width are not compared', () => {
+    expect(distance(wave(1, 1), narrow)).toBe(Infinity)
+    expect(distance(narrow, wave(1, 1))).toBe(Infinity)
+    expect(distance(wave(1, 1), wide)).toBe(Infinity)
+    for (const bad of [narrow, wide]) {
+      const damaged = lib(sign('x', [wave(1, 1), bad]))
+      expect(threshold(damaged.signs[0])).toBe(FLOOR)
+      expect(match(damaged, wave(7, 1))).toBeNull()
+      expect(tooClose(damaged, [{ frames: wave(7, 1) }])).toBeNull()
+    }
+  })
+
+  it('a damaged sign does not get in the way of a good one', () => {
+    const good = sign('thank you', [wave(1, 1), wave(1, 2), wave(1, 3)])
+    const damaged = sign('x', [narrow, narrow])
+    expect(match(lib(damaged, good), wave(1, 9))?.sign.text).toBe('thank you')
   })
 })
 

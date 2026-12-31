@@ -10,6 +10,7 @@ export const MIN_EXAMPLES = 2
 const BAND = 4 // how many steps sooner or later a part may happen
 
 function gap(a: number[], b: number[]): number {
+  if (a.length !== b.length) return Infinity // damaged: cannot be compared
   let sum = 0
   for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2
   return Math.sqrt(sum)
@@ -41,29 +42,37 @@ export function distance(a: number[][], b: number[][]): number {
   return end.cost / end.length
 }
 
+/** The examples that hold a movement. A damaged one with no rows is left out. */
+function usable(sign: Sign): Example[] {
+  return sign.examples.filter((e) => e.frames.length > 0)
+}
+
 /** How close a movement must be to count as this sign. */
 export function threshold(sign: Sign): number {
   let sum = 0
   let pairs = 0
-  sign.examples.forEach((one, i) => {
-    for (const other of sign.examples.slice(i + 1)) {
-      sum += distance(one.frames, other.frames)
+  usable(sign).forEach((one, i, examples) => {
+    for (const other of examples.slice(i + 1)) {
+      const apart = distance(one.frames, other.frames)
+      if (!Number.isFinite(apart)) continue // would make the sign accept anything
+      sum += apart
       pairs++
     }
   })
   return pairs ? Math.max(FLOOR, SPREAD_FACTOR * (sum / pairs)) : FLOOR
 }
 
-/** The distance to whichever of the sign's examples is closest. */
+/** The distance to whichever of the sign's examples is closest; Infinity if none can be compared. */
 function nearest(sign: Sign, seq: number[][]): number {
-  return Math.min(...sign.examples.map((e) => distance(e.frames, seq)))
+  return Math.min(...usable(sign).map((e) => distance(e.frames, seq)).filter(Number.isFinite))
 }
 
 /** The taught sign this movement is, or null if none is clearly it. */
 export function match(library: Library, seq: number[][]): { sign: Sign; distance: number } | null {
   const ranked = library.signs
-    .filter((sign) => sign.examples.length >= MIN_EXAMPLES)
+    .filter((sign) => usable(sign).length >= MIN_EXAMPLES)
     .map((sign) => ({ sign, distance: nearest(sign, seq) }))
+    .filter((r) => Number.isFinite(r.distance))
     .sort((a, b) => a.distance - b.distance)
 
   const best = ranked[0]
@@ -79,7 +88,7 @@ export function tooClose(library: Library, examples: Example[], ignoreId?: strin
   const found = library.signs.find((sign) => {
     if (sign.id === ignoreId) return false
     const limit = threshold(sign)
-    return examples.some((e) => nearest(sign, e.frames) <= limit)
+    return examples.some((e) => nearest(sign, e.frames) <= limit) // Infinity is never within
   })
   return found ?? null
 }
