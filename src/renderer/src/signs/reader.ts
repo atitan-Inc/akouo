@@ -1,11 +1,11 @@
 // Reads signing: camera → hand tracker → the shared logic that turns movements into text.
-// The floating pill uses it to type, and teaching uses the same camera so both see hands alike.
+// The floating pill uses it to type, and teaching uses the same camera and cutting so both see hands alike.
 import { Composer } from '@shared/signs/compose'
 import { encodeSegment } from '@shared/signs/features'
 import { match } from '@shared/signs/match'
 import { Segmenter } from '@shared/signs/segment'
 import { smooth } from '@shared/signs/smooth'
-import type { Frame, Library, Sign } from '@shared/signs/types'
+import type { Example, Frame, Library, Sign } from '@shared/signs/types'
 import { HandTracker } from './tracker'
 
 const PICTURES_PER_SECOND = 25
@@ -58,6 +58,17 @@ export class SignStream {
 
   usedIds(): string[] {
     return [...this.used]
+  }
+}
+
+/** Cuts a stream of hand pictures into examples for teaching, the same way live signing does. */
+export class ExampleCapture {
+  private segmenter = new Segmenter()
+
+  /** The new example, if this picture completes one. Lowering the hands after a hold is not one. */
+  push(frame: Frame): Example | undefined {
+    const { segment, leaving } = this.segmenter.push(frame)
+    return segment && !leaving ? { frames: encodeSegment(segment) } : undefined
   }
 }
 

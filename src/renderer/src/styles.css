@@ -435,3 +435,14 @@ select {
 .practice-score { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .practice-score small { display: block; color: var(--text-2); font-size: 12px; }
 .practice-stats { font-size: 12.5px; color: var(--text-2); }
+/* Settings → Signing */
+.signing-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
+.signing-panel .button-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.signing-cam { width: 100%; max-width: 320px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); object-fit: cover; transform: scaleX(-1); background: var(--surface-2); opacity: 0.35; }
+.signing-cam.on { opacity: 1; box-shadow: 0 0 0 2px var(--danger); }
+.signing-text input { width: 100%; margin-top: 6px; }
+.signing-letter { font: 700 72px/1 var(--font-brand); }
+.signing-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.signing-letters { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; padding: 12px 0 16px; border-top: 1px solid var(--line); }
+.signing-letters button { height: 34px; border-radius: var(--radius-sm); border: 1px dashed var(--text-3); background: none; color: var(--text); font: 600 14px var(--font-brand); cursor: pointer; }
+.signing-letters button.taught { border: 1px solid var(--primary); background: var(--primary); color: var(--primary-fg); }

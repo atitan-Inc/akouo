@@ -3,7 +3,7 @@ import { encode } from '@shared/signs/features'
 import { upsertSign } from '@shared/signs/library'
 import { smooth } from '@shared/signs/smooth'
 import type { Frame, Library, Point } from '@shared/signs/types'
-import { SignStream } from '../src/renderer/src/signs/reader'
+import { ExampleCapture, SignStream } from '../src/renderer/src/signs/reader'
 import { toHands } from '../src/renderer/src/signs/tracker'
 import { hold, jitter, move, place, shape } from './signs/synth'
 
@@ -119,5 +119,32 @@ describe('toHands', () => {
     const hands = toHands({ landmarks: [marks(0.1), marks(0.9)], handedness: [said('Right', 0.6), said('Right', 0.8)] }, 1)
     expect(hands).toHaveLength(1)
     expect(hands[0].points[0][0]).toBe(0.9)
+  })
+})
+
+describe('ExampleCapture', () => {
+  const run = (feed: Frame[]) => {
+    const capture = new ExampleCapture()
+    return feed.map((f) => capture.push(f)).filter((e) => e !== undefined)
+  }
+
+  it('one hold gives one example, and lowering the hands afterwards gives none', () => {
+    const feed = [...hold(place(shape(11), 0.5, 0.5), 600),
+      ...move(shape(11), [0.5, 0.5], [0.5, 0.9], 400, 'right', 640), ...gap(1080, 400)]
+    expect(run(feed)).toHaveLength(1)
+  })
+
+  it('holds with the hands lowered in between are separate examples', () => {
+    const once = (t0: number) => [...hold(place(shape(11), 0.5, 0.5), 600, 'right', t0), ...gap(t0 + 640, 400)]
+    expect(run([...once(0), ...once(1040), ...once(2080)])).toHaveLength(3)
+  })
+
+  it('a taught movement is recognised when it is signed again', () => {
+    const signed = (j: number) => [...jitter(move(shape(1), [0.3, 0.5], [0.6, 0.4], 900), 0.005, j), ...gap(940, 400)]
+    const examples = [1, 2, 3].flatMap((j) => run(signed(j)))
+    expect(examples).toHaveLength(3)
+    const s = new SignStream(upsertSign(empty, { text: 'hello', kind: 'sign', examples }, 1))
+    signed(4).forEach((f) => s.push(f))
+    expect(s.text()).toBe('hello')
   })
 })

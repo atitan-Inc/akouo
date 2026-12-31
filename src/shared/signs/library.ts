@@ -4,11 +4,13 @@
 // whatever parseLibrary would refuse, so what is saved can always be opened again.
 import type { Settings } from '../types'
 import { FEATURES, STEPS } from './features'
+import { tooClose } from './match'
 import type { Example, Library, Sign } from './types'
 
 export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
 export const MAX_SIGNS = 500
 export const MAX_EXAMPLES = 12
+export const TAUGHT_EXAMPLES = 3 // how many times a sign is signed to teach it
 const MAX_TEXT = 200
 
 const NOT_A_SIGNS_FILE = 'This isn’t an akouo signs file.'
@@ -89,6 +91,21 @@ export function lettersTaught(lib: Library): string[] {
     .filter((s) => s.kind === 'letter')
     .map((s) => s.text)
     .sort()
+}
+
+/** Whether newly recorded examples are enough to save, and any taught sign they look too much like. */
+export function teachState(examples: Example[], lib: Library, editingId?: string): { enough: boolean; clash: Sign | null } {
+  return { enough: examples.length >= TAUGHT_EXAMPLES, clash: tooClose(lib, examples, editingId) }
+}
+
+/**
+ * The letters "Set up the alphabet" goes through: those not taught yet, so it never records over
+ * one by accident. Once all are taught, it goes through every letter again.
+ */
+export function lettersToSetUp(lib: Library): string[] {
+  const taught = lettersTaught(lib)
+  const left = [...ALPHABET].filter((letter) => !taught.includes(letter))
+  return left.length ? left : [...ALPHABET]
 }
 
 /** A copy of one sign from a file, holding only the fields akouo knows. */
