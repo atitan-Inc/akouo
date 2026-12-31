@@ -6,14 +6,16 @@ import { SILENT_MODELS, silentModel } from '@shared/silentModels'
 import { useT } from '../i18n'
 import { useApp } from '../state'
 import { HoldKeyPicker, ShortcutInput } from '../components/KeyInputs'
+import { CameraSelect } from '../components/CameraSelect'
 import { Icon } from '../components/Icon'
 import { Notice, Row, Select, Toggle } from '../components/ui'
 import { AccountSection, BillingSection } from '../components/Billing'
 import { McpSection } from '../components/McpPanel'
 import { PRIVACY_URL, TERMS_URL, TRAINING_URL } from '@shared/terms'
 import { Practice } from '../components/Practice'
+import { SigningSection } from '../components/Signing'
 
-export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'mcp' | 'account' | 'billing' | 'privacy'
+export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'signing' | 'mcp' | 'account' | 'billing' | 'privacy'
 
 const GROUPS: { title: string; items: { id: SettingsSection; label: string; icon: Parameters<typeof Icon>[0]['name'] }[] }[] = [
   {
@@ -23,6 +25,7 @@ const GROUPS: { title: string; items: { id: SettingsSection; label: string; icon
       { id: 'system', label: 'System', icon: 'laptop' },
       { id: 'dictation', label: 'Dictation', icon: 'mic' },
       { id: 'silent', label: 'Silent dictation', icon: 'eye' },
+      { id: 'signing', label: 'Signing', icon: 'hand' },
       { id: 'mcp', label: 'MCP', icon: 'link' }
     ]
   },
@@ -74,6 +77,7 @@ export function SettingsPage() {
         {section === 'system' && <SystemSection />}
         {section === 'dictation' && <DictationSection />}
         {section === 'silent' && <SilentSection go={setSection} />}
+        {section === 'signing' && <SigningSection />}
         {section === 'mcp' && <McpSection go={setSection} />}
         {section === 'account' && <AccountSection go={setSection} />}
         {section === 'billing' && <BillingSection go={setSection} />}
@@ -297,14 +301,7 @@ function DictationSection() {
 function SilentSection({ go }: { go: (s: SettingsSection) => void }) {
   const t = useT()
   const { settings: s, update, go: goPage } = useApp()
-  const [cams, setCams] = useState<MediaDeviceInfo[]>([])
   const [silentOk, setSilentOk] = useState(true)
-  useEffect(() => {
-    navigator.mediaDevices
-      .enumerateDevices()
-      .then((d) => setCams(d.filter((x) => x.kind === 'videoinput')))
-      .catch(() => {})
-  }, [])
   const setSilent = (patch: Partial<typeof s.silent>) => update({ silent: { ...s.silent, ...patch } })
   const setSilentShortcut = async (hotkey: string) => {
     if (hotkey === s.toggleHotkey) return false
@@ -363,11 +360,7 @@ function SilentSection({ go }: { go: (s: SettingsSection) => void }) {
           </Group>
           <Group title="Camera">
             <Row label={t('silent.camera')}>
-              <Select
-                value={s.silent.cameraId}
-                options={[{ value: '', label: t('silent.cameraDefault') }, ...cams.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` }))]}
-                onChange={(cameraId) => setSilent({ cameraId })}
-              />
+              <CameraSelect />
             </Row>
             <Row label="Try it" hint="Mouth a sentence without sound, then press the shortcut again.">
               <button className="btn ghost small" onClick={() => window.akouo.dictation.toggleSilent()}>

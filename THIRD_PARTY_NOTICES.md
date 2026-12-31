@@ -10,6 +10,7 @@ their licenses. These notices must ship with any copy of the app.
 | Electron | Desktop app runtime | MIT |
 | React | User interface | MIT |
 | uiohook-napi | Hold-to-talk key and paste keystroke | MIT |
+| MediaPipe Tasks Vision 0.10.35 and its Hand Landmarker model (Google) | Finding hands for signing | Apache License 2.0 |
 | DM Sans (via Fontsource) | Typeface | SIL Open Font License 1.1 |
 
 Service and model names and logos shown in Connections (Apple Intelligence, Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Qwen, Ollama, Groq, OpenRouter and others) belong

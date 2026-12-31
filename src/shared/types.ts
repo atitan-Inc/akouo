@@ -5,7 +5,7 @@ import type { Interval, PlanId } from './plans'
 // API keys are stored per service; speech and AI share a key when they use the same company.
 export type KeyName = AiProviderId | 'stt-custom' | 'akouo-account' | 'mcp-token'
 
-export type TranscriptionEngine = 'local' | 'cloud' | 'silent'
+export type TranscriptionEngine = 'local' | 'cloud' | 'silent' | 'sign'
 export type CleanupMode = 'off' | 'basic' | 'ai'
 export type RecordingMode = 'push-to-talk' | 'toggle' | 'both'
 
@@ -47,6 +47,12 @@ export interface Settings {
     learn: boolean // keep clips and your corrections on this computer to improve lip reading
     share: boolean // official app: send clips to akouo to train its own lip-reading model (see /terms#training)
     shareSince: number // only clips made after this moment are shared (0 = not started yet)
+  }
+
+  // Signing: what you sign to the camera is typed. Everything stays on this computer.
+  signing: {
+    enabled: boolean
+    hotkey: string // start/stop shortcut for signing
   }
 
   // Cleanup
@@ -122,6 +128,7 @@ export type DictationState = 'idle' | 'recording' | 'transcribing' | 'cleaning' 
 
 export interface StatusEvent {
   silent?: boolean // silent (lip-reading) dictation
+  signing?: boolean // signing to type
   state: DictationState
   message?: string
   text?: string

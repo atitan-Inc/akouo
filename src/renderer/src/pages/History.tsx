@@ -162,6 +162,7 @@ function HistoryItem({
           {!entry.error && <span>{t('history.words', { n: countWords(entry.text) })}</span>}
           <span>{(entry.durationMs / 1000).toFixed(1)}s</span>
           {entry.engine === 'silent' && <span className="chip">{t('history.silent')}</span>}
+          {entry.engine === 'sign' && <span className="chip">{t('history.signed')}</span>}
           {entry.pasted && <span className="chip ok">{t('history.pasted')}</span>}
           {entry.edited && <span className="chip">{t('history.edited')}</span>}
         </div>

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
+import type { Frame, Library } from '@shared/signs/types'
 import type {
   AppleModelStatus,
   DictationState,
@@ -57,6 +58,18 @@ const api = {
     stats: (): Promise<Stats> => ipcRenderer.invoke('stats:get'),
     onAdded: (cb: (e: HistoryEntry) => void) => on('history:added', cb)
   },
+  signs: {
+    // `problem` is something to tell the person about their signs file, in plain words.
+    get: (): Promise<{ library: Library; problem?: string }> => ipcRenderer.invoke('signs:get'),
+    // Rejects with a message in plain words if the signs could not be saved.
+    save: async (lib: Library): Promise<void> => {
+      const result: { ok: true } | { ok: false; message: string } = await ipcRenderer.invoke('signs:save', lib)
+      if (!result.ok) throw new Error(result.message)
+    },
+    export: (): Promise<string | null> => ipcRenderer.invoke('signs:export'),
+    import: (): Promise<{ ok: true; library: Library } | { ok: false; message: string }> => ipcRenderer.invoke('signs:import'),
+    saveTrace: (frames: Frame[]): Promise<string> => ipcRenderer.invoke('signs:saveTrace', frames)
+  },
   summary: {
     state: (day?: string): Promise<{ day: string; entryCount: number; summary: DailySummary | null; stale: boolean }> =>
       ipcRenderer.invoke('summary:state', day),
@@ -79,6 +92,7 @@ const api = {
     toggle: (): Promise<void> => ipcRenderer.invoke('dictation:toggle'),
     pauseHotkeys: (paused: boolean): Promise<void> => ipcRenderer.invoke('hotkeys:pause', paused),
     toggleSilent: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSilent'),
+    toggleSigning: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSigning'),
     // Records the next keys pressed, anywhere: returns an id, or null when only the window can record.
     captureKeys: (kind: 'shortcut' | 'holdKey'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
     stopCapture: (id: number): Promise<void> => ipcRenderer.invoke('hotkeys:stopCapture', id),
@@ -97,6 +111,10 @@ const api = {
     onStopVideo: (cb: () => void) => on('recorder:stopVideo', cb),
     submitVideo: (video: Uint8Array, mime: string, durationMs: number, cropped: boolean, frames: string[] = []): Promise<HistoryEntry | null> =>
       ipcRenderer.invoke('recorder:video', video, mime, durationMs, cropped, frames),
+    onStartSigning: (cb: (o: { cameraId: string; library: Library }) => void) => on('recorder:startSigning', cb),
+    onStopSigning: (cb: () => void) => on('recorder:stopSigning', cb),
+    submitSigned: (text: string, durationMs: number, usedIds: string[]): Promise<HistoryEntry | null> =>
+      ipcRenderer.invoke('recorder:signed', text, durationMs, usedIds),
     submit: (wav: Uint8Array, durationMs: number, level: number): Promise<HistoryEntry | null> =>
       ipcRenderer.invoke('recorder:audio', wav, durationMs, level),
     fail: (message: string): Promise<void> => ipcRenderer.invoke('recorder:error', message)
@@ -122,6 +140,7 @@ const api = {
     permissions: (): Promise<{ microphone: string; camera: string; accessibility: boolean }> => ipcRenderer.invoke('app:permissions'),
     requestAccessibility: (): Promise<boolean> => ipcRenderer.invoke('app:requestAccessibility'),
     silentShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:silentShortcutOk'),
+    signingShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:signingShortcutOk'),
     buildInfo: (): Promise<{ version: string; official: boolean }> => ipcRenderer.invoke('app:buildInfo'),
     shareInfo: (): Promise<{ official: boolean; installId: string | null }> => ipcRenderer.invoke('share:info'),
     learnStats: (): Promise<{ clips: number; corrected: number }> => ipcRenderer.invoke('learn:stats'),

@@ -5,6 +5,7 @@
 akouo is aTitan's private voice dictation app. By default nothing leaves your computer: your speech is turned into text by a model running on your own machine.
 
 - **Dictate anywhere.** Hold **fn, control, option or cmd** (or any key you pick) to talk, or press **Ctrl/⌘ + Shift + Space** to start and stop hands-free. **Esc** cancels.
+- **Type by signing.** Teach akouo your own signs for words and phrases, and fingerspell the rest. Camera pictures and hand movements never leave this computer. The text is handled like any other dictation. It is not sign language translation.
 - **99 languages supported.** Works best in widely spoken languages; larger speech models do better in the rest. Auto-detects what you're speaking, or pin a language. Optionally translate into English (offline) or into any language (with AI cleanup).
 - **Clean text, not raw transcripts.** Fillers ("um", "euh", "えーと"…) are removed, spacing and capitals fixed. Say "new line" or "new paragraph". Turn on AI cleanup to fix grammar, drop false starts and format lists.
 - **Your choice of AI.** Apple Intelligence on your Mac, open-source models on your own computer (Qwen, Llama, Gemma, Mistral, DeepSeek via Ollama or LM Studio), or Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Groq and OpenRouter with your own API key. Keys are stored in your system keychain.
@@ -47,6 +48,8 @@ cd akouo
 npm install
 npm run dev
 ```
+
+`npm install` also fetches the hand tracker's model, which signing uses. If that download failed, run `npm run setup:hands` to fetch it again.
 
 Then set up the akouo speech engine (one time). On a Mac the easiest way is `npm run app:mac` (below), which builds the engine into the app. On Windows or Linux run `npm run setup:engine` (needs `git`, `cmake` and a C++ compiler).
 

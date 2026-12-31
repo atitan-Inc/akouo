@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } from '@shared/types'
 import { practicePool, wordsWrong } from '@shared/practice'
 import { lipRead } from './lipread'
-import { cleanup } from './cleanup'
+import { recleanup } from './cleanup'
 import { explainHttpError, joinUrl, testProvider } from './ai'
 import { appleStatus, stopApple } from './apple'
 import { sttProvider, type AiProviderId } from '@shared/providers'
@@ -16,7 +16,8 @@ import { exportSummary, makeSummary, summaryState } from './summary'
 import { dropQueue, shareInfo, startSharing } from './share'
 import { learnFromEdit, openSamples, practiceStats, sampleStats, savePractice } from './learn'
 import type { ExportFormat } from '@shared/summary'
-import { applyHotkeys, silentShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
+import { exportSigns, importSigns, saveSignsFromApp, saveTraceFromApp, signsForApp } from './signs'
+import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
 import {
   dataDir,
@@ -120,7 +121,7 @@ function showMain() {
 const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
-    updateTray(e.state === 'recording')
+    updateTray(e.state === 'recording', e.signing)
   },
   showOverlay: () => {
     if (hideTimer) clearTimeout(hideTimer)
@@ -141,11 +142,13 @@ function registerHotkeys(settings: Settings) {
     onToggle: () => dictation.toggle(),
     // While silent dictation is on, pressing the hold key once stops it.
     onPushStart: () => (dictation.isSilent ? dictation.stop() : dictation.start()),
-    onPushEnd: () => !dictation.isSilent && dictation.stop(),
-    onPushCancel: () => !dictation.isSilent && dictation.cancel(),
+    // While signing, the hold key does nothing (start() already ignores it).
+    onPushEnd: () => !dictation.isSilent && !dictation.isSigning && dictation.stop(),
+    onPushCancel: () => !dictation.isSilent && !dictation.isSigning && dictation.cancel(),
     // During silent dictation, a quick tap of the hold key stops it.
     onHoldTap: () => dictation.isSilent && dictation.stop(),
-    onSilent: () => dictation.toggleSilent()
+    onSilent: () => dictation.toggleSilent(),
+    onSigning: () => dictation.toggleSigning()
   })
 }
 
@@ -201,13 +204,13 @@ function trayIcon(recording: boolean) {
   return existsSync(file) ? nativeImage.createFromPath(file).resize({ width: 20, height: 20 }) : nativeImage.createEmpty()
 }
 
-function updateTray(recording = false) {
+function updateTray(recording = false, signing = false) {
   if (!tray) return
   tray.setImage(trayIcon(recording))
-  tray.setToolTip(recording ? 'akouo — listening…' : 'akouo')
+  tray.setToolTip(!recording ? 'akouo' : signing ? 'akouo — signing…' : 'akouo — listening…')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggle() },
+      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggleFromButton() },
       { type: 'separator' },
       { label: 'Open akouo', click: showMain },
       { label: 'Quit', click: () => app.quit() }
@@ -253,6 +256,12 @@ function registerIpc() {
   ipcMain.handle('learn:stats', () => sampleStats())
   ipcMain.handle('share:info', () => shareInfo())
   ipcMain.handle('learn:open', () => openSamples())
+  // Signing: the library of taught signs.
+  ipcMain.handle('signs:get', () => signsForApp())
+  ipcMain.handle('signs:save', (_e, lib: unknown) => saveSignsFromApp(lib))
+  ipcMain.handle('signs:export', () => exportSigns())
+  ipcMain.handle('signs:import', () => importSigns())
+  ipcMain.handle('signs:saveTrace', (_e, frames: unknown) => saveTraceFromApp(frames))
   // Practice: sentences to mouth, and the clips kept with their known words.
   ipcMain.handle('practice:state', () => {
     const s = getSettings()
@@ -265,7 +274,7 @@ function registerIpc() {
   ipcMain.handle('history:recleanup', async (_e, id: string) => {
     const entry = getHistory().find((h) => h.id === id)
     if (!entry || !entry.rawText) return entry
-    const { text, note } = await cleanup(getSettings(), entry.rawText, entry.language)
+    const { text, note } = await recleanup(getSettings(), entry)
     return updateHistory(id, { text, note, cleanup: getSettings().cleanupMode })
   })
   ipcMain.handle('stats:get', () => getStats())
@@ -314,12 +323,17 @@ function registerIpc() {
     if (paused) globalShortcut.unregisterAll()
     else registerHotkeys(getSettings())
   })
-  ipcMain.handle('dictation:toggle', () => dictation.toggle())
+  ipcMain.handle('dictation:toggle', () => dictation.toggleFromButton())
   ipcMain.handle('dictation:toggleSilent', () => dictation.toggleSilent())
+  ipcMain.handle('dictation:toggleSigning', () => dictation.toggleSigning())
+  ipcMain.handle('recorder:signed', (_e, text: string, durationMs: number, usedIds: string[]) =>
+    dictation.handleSigned(String(text), Number(durationMs), Array.isArray(usedIds) ? usedIds.filter((id) => typeof id === 'string') : [])
+  )
   ipcMain.handle('recorder:video', (_e, video: Uint8Array, mime: string, durationMs: number, cropped: boolean, frames: string[] = []) =>
     dictation.handleVideo(Buffer.from(video), mime, durationMs, cropped, Array.isArray(frames) ? frames.filter((f) => typeof f === 'string') : [])
   )
   ipcMain.handle('app:silentShortcutOk', () => silentShortcutOk())
+  ipcMain.handle('app:signingShortcutOk', () => signingShortcutOk())
   ipcMain.handle('app:buildInfo', () => ({ version: app.getVersion(), official: OFFICIAL }))
   // Account and plan
   ipcMain.handle('account:state', () => accountState())

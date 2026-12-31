@@ -22,6 +22,9 @@ if [ ! -x bin/akouo-engine ]; then
 fi
 bash scripts/setup-apple.sh || echo "  Apple Intelligence helper skipped (needs macOS 26 and Xcode)."
 
+echo "› Checking the hand tracker (for signing)…"
+node scripts/setup-hands.mjs --strict
+
 echo "› Building akouo.app…"
 npx electron-vite build
 ARCH="$(uname -m)"; [ "$ARCH" = "x86_64" ] && ARCH="x64"

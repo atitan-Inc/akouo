@@ -28,6 +28,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check the hand tracker is there
+        run: node scripts/setup-hands.mjs --strict
       - name: Bundle the speech engine
         run: bash scripts/setup-engine.sh
       - name: Bundle the Apple Intelligence and fn key helpers
@@ -54,6 +56,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check the hand tracker is there
+        run: node scripts/setup-hands.mjs --strict
       - name: Bundle the speech engine
         shell: bash
         run: bash scripts/setup-engine.sh

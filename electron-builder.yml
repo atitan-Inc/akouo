@@ -9,6 +9,8 @@ files:
   - resources/**
   - package.json
   - THIRD_PARTY_NOTICES.md
+  # The hand tracker is already built into out/renderer, so its package is not needed again.
+  - "!**/node_modules/@mediapipe/**"
 # akouo speech engine and Apple Intelligence helper, built by npm run setup:engine / setup:apple.
 extraResources:
   - from: bin
@@ -31,7 +33,7 @@ mac:
   hardenedRuntime: false
   extendInfo:
     NSMicrophoneUsageDescription: akouo listens only while you dictate, and turns your speech into text on your computer.
-    NSCameraUsageDescription: akouo uses the camera only during silent dictation, to read your lips while you mouth words without sound.
+    NSCameraUsageDescription: akouo uses the camera for silent dictation and signing, to read your lips or your hands.
     LSUIElement: false
 dmg:
   title: akouo

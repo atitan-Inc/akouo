@@ -15,13 +15,23 @@ import { isSilentCommand } from '@shared/keys'
 import { canDictate, canSilent, recordUsage } from './billing'
 import { countWords } from '@shared/plans'
 import { appleWarm } from './apple'
+import { loadSigns, saveSigns, signsBlocked } from './signs'
+import { signedEntry } from '@shared/signs/compose'
+import { touch } from '@shared/signs/library'
 
 export interface DictationHooks {
   broadcast: (event: StatusEvent) => void
   showOverlay: () => void
   hideOverlay: (delayMs: number) => void
   sendToRecorder: (
-    channel: 'recorder:start' | 'recorder:stop' | 'recorder:cancel' | 'recorder:startVideo' | 'recorder:stopVideo',
+    channel:
+      | 'recorder:start'
+      | 'recorder:stop'
+      | 'recorder:cancel'
+      | 'recorder:startVideo'
+      | 'recorder:stopVideo'
+      | 'recorder:startSigning'
+      | 'recorder:stopSigning',
     payload?: unknown
   ) => void
   prepareCamera: () => Promise<boolean> // asks for camera permission; false if refused
@@ -31,6 +41,8 @@ export interface DictationHooks {
 
 const MIN_DURATION_MS = 350
 const MIN_LEVEL = 0.003 // below this the recording is silence
+const SIGNING_ERROR_MS = 6000 // long enough to read the message without hearing it
+const MAX_RECORDING_MS = 10 * 60_000 // voice and signing stop by themselves after this
 
 const FRIENDLY_ERRORS: Record<string, string> = {
   ENGINE_MISSING: 'The akouo speech engine isn’t set up yet. Open akouo → Models to set it up.',
@@ -42,6 +54,7 @@ export class Dictation {
   private startedAt = 0
   private safetyTimer: NodeJS.Timeout | null = null
   private silent = false // the current recording is a silent (camera) one
+  private signing = false // the current recording is a signing one
 
   constructor(private hooks: DictationHooks) {}
 
@@ -50,22 +63,35 @@ export class Dictation {
   }
 
   private set(state: DictationState, extra: Omit<StatusEvent, 'state'> = {}) {
-    console.log('[dictation]', state, this.silent ? '(silent)' : '', extra.message ?? '')
+    console.log('[dictation]', state, this.silent ? '(silent)' : this.signing ? '(signing)' : '', extra.message ?? '')
     this.state = state
-    this.hooks.broadcast({ state, silent: this.silent, ...extra })
+    this.hooks.broadcast({ state, silent: this.silent, signing: this.signing, ...extra })
   }
 
   get isSilent(): boolean {
     return this.silent && this.state === 'recording'
   }
 
+  get isSigning(): boolean {
+    return this.signing && this.state === 'recording'
+  }
+
+  // While signing, only the signing shortcut stops it: the voice and silent ones do nothing.
   toggle(): void {
+    if (this.isSigning) return
     if (this.state === 'recording') this.stop()
     else if (this.state === 'idle' || this.state === 'done' || this.state === 'error') this.start()
   }
 
+  // The Start/Stop buttons in akouo and the tray: they stop whatever is recording, signing too.
+  toggleFromButton(): void {
+    if (this.isSigning) this.toggleSigning()
+    else this.toggle()
+  }
+
   // Silent dictation: the camera watches your lips instead of the microphone listening.
   toggleSilent(): void {
+    if (this.isSigning) return
     if (this.state === 'recording') this.stop()
     else if (this.state === 'idle' || this.state === 'done' || this.state === 'error') void this.startSilent()
   }
@@ -77,8 +103,11 @@ export class Dictation {
     const allowed = canSilent()
     if (!allowed.ok) return this.refuse(allowed.message)
     this.silent = true
+    this.signing = false
     this.hooks.showOverlay()
-    if (!(await this.hooks.prepareCamera())) {
+    const cameraAllowed = await this.hooks.prepareCamera()
+    if (this.isSigning) return // signing started while the system was asking about the camera
+    if (!cameraAllowed) {
       this.set('error', { message: 'akouo needs camera access for silent dictation. Allow it in System Settings → Privacy & Security → Camera.' })
       this.silent = false
       this.hooks.hideOverlay(4000)
@@ -97,6 +126,7 @@ export class Dictation {
     const allowed = canDictate()
     if (!allowed.ok) return this.refuse(allowed.message)
     this.silent = false
+    this.signing = false
     const s = getSettings()
     this.startedAt = Date.now()
     if (s.showOverlay) this.hooks.showOverlay()
@@ -106,12 +136,48 @@ export class Dictation {
     // While you talk, load Apple's model so the cleanup is ready the moment you stop.
     if (s.cleanupMode === 'ai' && s.ai.provider === 'apple') appleWarm(cleanupPrompt(s))
     // Never record forever if a key-up is missed.
-    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), 10 * 60_000)
+    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
+  }
+
+  // Signing to type: the camera watches your hands. Signing has no plan limits.
+  toggleSigning(): void {
+    if (this.isSigning) this.stop()
+    else if (this.state === 'idle' || this.state === 'done' || this.state === 'error') void this.startSigning()
+  }
+
+  private async startSigning(): Promise<void> {
+    const s = getSettings()
+    if (!s.signing.enabled) return
+    this.hooks.showOverlay()
+    const library = loadSigns()
+    if (signsBlocked()) return this.signingFailed(signsBlocked())
+    const cameraAllowed = await this.hooks.prepareCamera()
+    // Another recording may have started while the system was asking about the camera.
+    if (this.state === 'recording' || this.state === 'transcribing' || this.state === 'cleaning') return
+    this.silent = false
+    this.signing = true
+    if (!cameraAllowed) {
+      return this.signingFailed('akouo needs camera access for signing. Allow it in System Settings → Privacy & Security → Camera.')
+    }
+    this.startedAt = Date.now()
+    this.hooks.sendToRecorder('recorder:startSigning', { cameraId: s.silent.cameraId, library })
+    setCancelKey(true, () => this.cancel())
+    this.set('recording')
+    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
+  }
+
+  // Signing can't go on: the pill says why.
+  private signingFailed(message: string): void {
+    this.signing = true // so the pill knows what the message is about
+    this.set('error', { message })
+    this.signing = false
+    this.hooks.hideOverlay(SIGNING_ERROR_MS)
   }
 
   // A plan limit was reached: say so on the overlay instead of recording.
   private refuse(message: string): void {
     this.silent = false
+    this.signing = false
     this.hooks.showOverlay()
     this.set('error', { message })
     this.hooks.hideOverlay(5000)
@@ -122,7 +188,7 @@ export class Dictation {
     this.clearTimers()
     setCancelKey(false, () => {})
     this.set('transcribing')
-    this.hooks.sendToRecorder(this.silent ? 'recorder:stopVideo' : 'recorder:stop')
+    this.hooks.sendToRecorder(this.signing ? 'recorder:stopSigning' : this.silent ? 'recorder:stopVideo' : 'recorder:stop')
   }
 
   cancel(): void {
@@ -132,6 +198,7 @@ export class Dictation {
     this.hooks.sendToRecorder('recorder:cancel')
     this.set('idle', { message: 'Cancelled' })
     this.silent = false
+    this.signing = false
     this.hooks.hideOverlay(300)
   }
 
@@ -289,9 +356,69 @@ export class Dictation {
     }
   }
 
+  // The overlay sends what was recognised here once signing stops.
+  async handleSigned(text: string, durationMs: number, usedIds: string[]): Promise<HistoryEntry | null> {
+    // Only taken right after signing stops: not after a cancel, while idle, or twice.
+    if (!this.signing || this.state !== 'transcribing') return null
+    const settings = getSettings()
+    const signed = text.trim()
+    if (!signed) {
+      this.set('idle', { message: 'Nothing recognised' })
+      this.signing = false
+      this.hooks.hideOverlay(1500)
+      return null
+    }
+    const t0 = Date.now()
+    const details = {
+      id: randomUUID(),
+      createdAt: this.startedAt || t0,
+      durationMs,
+      language: settings.spokenLanguage,
+      cleanup: settings.cleanupMode,
+      pasted: false
+    }
+    try {
+      this.set('cleaning')
+      const { text: cleaned, note } = await cleanup(settings, signed, settings.spokenLanguage, true)
+      const entry: HistoryEntry = { ...signedEntry(signed, cleaned, { ...details, processingMs: Date.now() - t0 }), note }
+      if (settings.autoPaste && cleaned && !this.hooks.isAppFocused()) {
+        entry.pasted = await pasteText(cleaned, { restoreClipboard: settings.restoreClipboard, pressEnter: settings.pressEnterAfterPaste })
+      }
+      addHistory(entry)
+      this.hooks.onEntry(entry)
+      this.noteUsed(usedIds)
+      this.set('done', { text: cleaned })
+      this.hooks.hideOverlay(1200)
+      void this.sendWebhook(entry)
+      return entry
+    } catch (e) {
+      const entry: HistoryEntry = { ...signedEntry(signed, '', { ...details, processingMs: Date.now() - t0 }), error: (e as Error).message }
+      addHistory(entry)
+      this.hooks.onEntry(entry)
+      this.set('error', { message: entry.error })
+      this.hooks.hideOverlay(SIGNING_ERROR_MS)
+      return entry
+    } finally {
+      this.signing = false
+      setTimeout(() => this.state === 'done' && this.set('idle'), 1500)
+    }
+  }
+
+  // Records when the signs were last used. The text is already typed, so a problem here is only logged.
+  private noteUsed(ids: string[]): void {
+    if (!ids.length) return
+    try {
+      const now = Date.now()
+      saveSigns(ids.reduce((lib, id) => touch(lib, id, now), loadSigns()))
+    } catch (e) {
+      console.warn('[signing] could not note which signs were used:', e)
+    }
+  }
+
   recorderFailed(message: string): void {
     this.clearTimers()
     setCancelKey(false, () => {})
+    if (this.signing) return this.signingFailed(message) // already in full, plain words
     this.set('error', { message: `${this.silent ? 'Camera' : 'Microphone'} error: ${message}` })
     this.silent = false
     this.hooks.hideOverlay(3000)

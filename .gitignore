@@ -5,3 +5,4 @@ bin/
 *.log
 .DS_Store
 .engine-src/
+src/renderer/public/mediapipe/

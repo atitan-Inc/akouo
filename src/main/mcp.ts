@@ -66,7 +66,7 @@ export const TOOLS: Tool[] = [
       const d = day(a)
       const list = entriesForDay(getHistory(), d).filter((e) => !e.error && e.text).slice(0, limit(a, 50))
       if (!list.length) return `Nothing was dictated on ${d}.`
-      return list.map((e) => `- ${time(e.createdAt)}${e.engine === 'silent' ? ' (silent)' : ''}: ${e.text}`).join('\n')
+      return list.map((e) => `- ${time(e.createdAt)}${e.engine === 'silent' ? ' (silent)' : e.engine === 'sign' ? ' (signed)' : ''}: ${e.text}`).join('\n')
     }
   },
   {
