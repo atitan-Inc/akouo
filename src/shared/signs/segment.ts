@@ -10,9 +10,9 @@ export const GONE_MS = 150 // no hand for this long means the hands are gone
 export const MIN_MS = 200 // anything shorter is not a sign
 export const MAX_MS = 6000 // nothing is longer than this
 export const STILL = 0.08 // the most a still hand moves or changes, in palm sizes
+export const RELEASE = 0.3 // a held pose must change by more than this before the next sign opens
 export const WORD_GAP_MS = 1000 // keeping still this long after a sign ends the word
 
-const STILL_OVER_MS = 100 // how far back a picture is compared to judge stillness
 const SAME_PLACE = 0.5 // a hand this near where one just was, in palm sizes, is that hand
 
 type Seen = { hand: HandFrame; t: number }
@@ -49,12 +49,12 @@ function follow(before: Seen[], frame: Frame): Seen[] {
   return [...now, ...lost]
 }
 
-/** Whether no hand arrived, left, moved or changed shape between two pictures. */
-function same(a: Frame, b: Frame): boolean {
-  if (a.hands.length !== b.hands.length || travel(a, b) >= STILL) return false
+/** Whether no hand arrived or left, and none moved or changed shape by more than the limit. */
+function same(a: Frame, b: Frame, limit: number): boolean {
+  if (a.hands.length !== b.hands.length || travel(a, b) > limit) return false
   return b.hands.every((to) => {
     const from = a.hands.find((h) => h.side === to.side)
-    return from !== undefined && shapeChange(from, to) <= STILL
+    return from !== undefined && shapeChange(from, to) <= limit
   })
 }
 
@@ -67,9 +67,8 @@ export interface Found {
 
 export class Segmenter {
   private open: Frame[] = [] // the pictures of the sign being made
-  private recent: Frame[] = [] // the last moment's pictures, to judge stillness
+  private recent: Frame[] = [] // the last HOLD_MS of pictures, to judge stillness
   private seen: Seen[] = [] // the hands of the last moment
-  private stillSince: number | null = null
   private held: Frame | null = null // the pose that closed a sign by holding, until the hands leave it
   private afterHold = false // the open sign began by moving on from a hold
   private saidDown = true // nothing to announce until a hand has been seen
@@ -79,11 +78,11 @@ export class Segmenter {
   }
 
   private withHands(frame: Frame): Found {
-    const { now, still } = this.look(frame)
+    const now = this.look(frame)
     if (this.held !== null) {
-      // compared with the held pose too, so that a slow change adds up
-      if (still && same(this.held, now)) {
-        if (this.saidDown || frame.t - this.held.t < WORD_GAP_MS) return {}
+      // only a clear change from the held pose starts the next sign, so small drift never does
+      if (same(this.held, now, RELEASE)) {
+        if (this.saidDown || frame.t - this.held.t < WORD_GAP_MS || !this.isStill(now)) return {}
         this.saidDown = true
         return { handsDown: true }
       }
@@ -94,7 +93,7 @@ export class Segmenter {
     this.open.push(frame)
     const start = this.open[0].t
 
-    if (this.stillSince !== null && frame.t - Math.max(this.stillSince, start) >= HOLD_MS) {
+    if (frame.t - start >= HOLD_MS && this.isStill(now)) {
       this.held = now
       return this.close(this.open)
     }
@@ -116,23 +115,21 @@ export class Segmenter {
     this.saidDown = true
     this.recent = []
     this.seen = []
-    this.stillSince = null
     this.held = null
     return result
   }
 
-  /** Compares this picture with the one a moment ago, and notes when stillness began. */
-  private look(frame: Frame): { now: Frame; still: boolean } {
+  /** The hands at this picture, remembered for judging stillness. */
+  private look(frame: Frame): Frame {
     this.seen = follow(this.seen, frame)
     const now = { t: frame.t, hands: this.seen.map((s) => s.hand) }
+    this.recent = [...this.recent.filter((f) => f.t >= frame.t - HOLD_MS), now]
+    return now
+  }
 
-    this.recent.push(now)
-    while (this.recent.length > 1 && this.recent[1].t <= frame.t - STILL_OVER_MS) this.recent.shift()
-    const before = this.recent[0]
-    // until there is a picture old enough to compare with, nothing is known to be still
-    const still = before.t <= frame.t - STILL_OVER_MS && same(before, now)
-    this.stillSince = still ? (this.stillSince ?? before.t) : null
-    return { now, still }
+  /** Whether every picture of the last HOLD_MS shows the hands as they are now. */
+  private isStill(now: Frame): boolean {
+    return this.recent.every((f) => same(f, now, STILL))
   }
 
   private close(frames: Frame[]): Found {
