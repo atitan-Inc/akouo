@@ -34,7 +34,9 @@ A reasonable target is under 10% of words wrong for a user who has given akouo t
 practice clips. That is a goal to measure against, not a result.
 
 Sign language is a different problem with a different model (hands and body, not lips, and its own
-grammar). Nothing here covers it yet.
+grammar). The app now has signing to type, with signs you teach it and fingerspelling (see the
+[main README](../README.md)). Training a built-in signing model is a later step, and nothing in this
+folder does it yet.
 
 ## What you may train on
 
