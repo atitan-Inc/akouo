@@ -44,6 +44,23 @@ def _close_up(video: Path, model: Path) -> tuple[np.ndarray, float] | None:
     return pictures, round(float(np.median(track.eyes)), 1)
 
 
+def _words_folder(aligned: zipfile.ZipFile, speaker: str, stems: set[str]) -> str:
+    """Which folder of alignments.zip holds this speaker's words.
+
+    In the published archive the folder numbers do not always match the video archives: speakers 5
+    and 6 are swapped, and 13's words are under 12. Every recording's name is unique to one speaker,
+    so the right folder is the one whose file names match.
+    """
+    shared: dict[str, int] = {}
+    for name in aligned.namelist():
+        parts = name.split("/")
+        if len(parts) == 3 and parts[0] == "alignments" and name.endswith(".align") and Path(name).stem in stems:
+            shared[parts[1]] = shared.get(parts[1], 0) + 1
+    if shared.get(speaker, 0) >= max(shared.values(), default=0):
+        return speaker
+    return max(shared, key=shared.get)
+
+
 def take(folder: Path, data: Path, wanted: list[str] | None = None, log=print) -> dict:
     """Adds the speakers' recordings to the dataset. Safe to stop and run again: what is done is not done twice."""
     if not (folder / "alignments.zip").exists():
@@ -64,14 +81,18 @@ def take(folder: Path, data: Path, wanted: list[str] | None = None, log=print) -
             kept = dropped = 0
             who = f"grid-{speaker}"
             with zipfile.ZipFile(path) as recordings:
-                for name in sorted(n for n in recordings.namelist() if n.endswith(".mpg") and not n.startswith("__MACOSX")):
+                names = sorted(n for n in recordings.namelist() if n.endswith(".mpg") and not n.startswith("__MACOSX"))
+                words_in = _words_folder(aligned, speaker, {Path(n).stem for n in names})
+                if words_in != speaker:
+                    log(f"{speaker}: its words are filed under {words_in} in alignments.zip")
+                for name in names:
                     stem = Path(name).stem
                     clip = f"{who}_{stem}"
                     if clip in have:
                         total["already there"] += 1
                         continue
                     try:
-                        text = words(aligned.read(f"alignments/{speaker}/{stem}.align").decode())
+                        text = words(aligned.read(f"alignments/{words_in}/{stem}.align").decode())
                         video = Path(tmp) / "recording.mpg"
                         video.write_bytes(recordings.read(name))
                         found = _close_up(video, model) if text else None

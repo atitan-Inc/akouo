@@ -64,3 +64,21 @@ def test_what_is_missing_is_explained(corpus: Path, tmp_path: Path, capsys):
     with pytest.raises(SystemExit):
         main(["--data", str(tmp_path / "data"), "grid", str(corpus)])
     assert "no alignments.zip" in capsys.readouterr().err
+
+
+def test_words_filed_under_another_speakers_number_are_still_found(corpus: Path, tmp_path: Path, capsys):
+    """In the published archive some speakers' words sit in a folder with a different number."""
+    good = tmp_path / "good.mpg"
+    with zipfile.ZipFile(corpus / "alignments.zip", "a") as z:
+        z.writestr("alignments/s9/prwq3s.align", ALIGN)  # s4's words, filed under s9
+        z.writestr("alignments/s4/other.align", ALIGN)  # s4's folder holds someone else's
+    with zipfile.ZipFile(corpus / "s4.zip", "w") as z:
+        z.write(good, "s4/prwq3s.mpg")
+    data = tmp_path / "data"
+    (data / "models").mkdir(parents=True)
+    (data / "models" / "face_landmarker.task").write_bytes((CACHE / "face_landmarker.task").read_bytes())
+    result = grid.take(corpus, data, ["s4"])
+    assert result["clips"] == 1 and result["dropped"] == 0
+    (clip,) = dataset.load(data / "manifest.jsonl")
+    assert clip["speaker"] == "grid-s4" and clip["text"] == "bin blue at f two now"
+    assert "filed under s9" in capsys.readouterr().out
