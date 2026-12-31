@@ -1,26 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { encode } from '@shared/signs/features'
 import { upsertSign } from '@shared/signs/library'
 import { smooth } from '@shared/signs/smooth'
-import type { Frame, Library, Point } from '@shared/signs/types'
+import type { Frame, Library, Point, Sign } from '@shared/signs/types'
 import { ExampleCapture, SignStream } from '../src/renderer/src/signs/reader'
 import { toHands } from '../src/renderer/src/signs/tracker'
-import { hold, jitter, move, place, shape } from './signs/synth'
+import { away, hold, inTurn, jitter, move, place, shape } from './signs/synth'
 
 const gap = (t0: number, ms: number): Frame[] => Array.from({ length: ms / 40 }, (_, i) => ({ t: t0 + i * 40, hands: [] }))
 
-const still = (seed: number, j: number) => encode(jitter(hold(shape(seed), 500), 0.005, j))
-const wave = (seed: number, j: number) => encode(jitter(move(shape(seed), [0.3, 0.5], [0.6, 0.4], 900), 0.01, j))
+const empty: Library = { version: 1, signs: [] }
+const letterE = { kind: 'letter', text: 'e' } as const
+const thanks = { kind: 'sign', text: 'thank you' } as const
 
-function library(): Library {
-  let lib: Library = { version: 1, signs: [] }
-  lib = upsertSign(lib, { text: 'thank you', kind: 'sign', examples: [1, 2, 3].map((j) => ({ frames: wave(1, j) })) }, 1)
-  lib = upsertSign(lib, { text: 'j', kind: 'letter', examples: [1, 2, 3].map((j) => ({ frames: still(11, j) })) }, 1)
-  lib = upsertSign(lib, { text: 'o', kind: 'letter', examples: [1, 2, 3].map((j) => ({ frames: still(12, j) })) }, 1)
-  return lib
+const capture = (feed: Frame[], what: Pick<Sign, 'kind' | 'text'>) => {
+  const taking = new ExampleCapture()
+  return feed.flatMap((f) => taking.push(f, what) ?? [])
 }
 
-const empty: Library = { version: 1, signs: [] }
+/** Three examples, taught the way the app does it. */
+function teach(lib: Library, what: Pick<Sign, 'kind' | 'text'>, once: Frame[]): Library {
+  const examples = capture(inTurn(...[1, 2, 3].map((n) => jitter(once, 0.001, n))), what)
+  expect(examples).toHaveLength(3)
+  return upsertSign(lib, { ...what, examples }, 1)
+}
+
+function library(): Library {
+  const letter = (seed: number) =>
+    inTurn(move(shape(seed), [0.5, 0.8], [0.5, 0.5], 400), hold(place(shape(seed), 0.5, 0.5), 600), move(shape(seed), [0.5, 0.5], [0.5, 0.8], 400), away(400))
+  let lib = teach(empty, thanks, inTurn(move(shape(1), [0.3, 0.5], [0.6, 0.4], 900), hold(place(shape(1), 0.6, 0.4), 500), away(400)))
+  lib = teach(lib, letterE, letter(11))
+  return teach(lib, { kind: 'letter', text: 'd' }, letter(12))
+}
 
 describe('SignStream', () => {
   it('a taught sign and spelled letters come out as text', () => {
@@ -29,8 +39,8 @@ describe('SignStream', () => {
       ...hold(place(shape(11), 0.5, 0.5), 600, 'right', 1800), ...hold(place(shape(12), 0.5, 0.5), 600, 'right', 2400), ...gap(3000, 400),
       ...hold(place(shape(30), 0.5, 0.5), 600, 'right', 3400), ...gap(4000, 400)]
     const events = feed.map((f) => s.push(f))
-    expect(s.text()).toBe('thank you Jo')
-    expect(events.filter((e) => e.added).map((e) => e.added!.text)).toEqual(['thank you', 'j', 'o'])
+    expect(s.text()).toBe('thank you Ed')
+    expect(events.filter((e) => e.added).map((e) => e.added!.text)).toEqual(['thank you', 'e', 'd'])
     expect(events.some((e) => e.unsure)).toBe(true) // the unknown shape at the end
     expect(events.some((e) => e.ended)).toBe(true)
     expect(s.usedIds()).toHaveLength(3)
@@ -48,7 +58,7 @@ describe('SignStream', () => {
     const feed = [...hold(place(shape(11), 0.5, 0.5), 600),
       ...move(shape(11), [0.5, 0.5], [0.5, 0.9], 400, 'right', 640), ...gap(1080, 400)]
     const events = feed.map((f) => s.push(f))
-    expect(s.text()).toBe('J')
+    expect(s.text()).toBe('E')
     expect(events.filter((e) => e.unsure)).toEqual([])
   })
 
@@ -57,7 +67,7 @@ describe('SignStream', () => {
     feed[3] = { t: feed[3].t, hands: [{ ...feed[3].hands[0], side: 'left' }] }
     const s = new SignStream(library())
     feed.forEach((f) => s.push(f))
-    expect(s.text()).toBe('J')
+    expect(s.text()).toBe('E')
   })
 })
 
@@ -123,25 +133,20 @@ describe('toHands', () => {
 })
 
 describe('ExampleCapture', () => {
-  const run = (feed: Frame[]) => {
-    const capture = new ExampleCapture()
-    return feed.map((f) => capture.push(f)).filter((e) => e !== undefined)
-  }
-
   it('one hold gives one example, and lowering the hands afterwards gives none', () => {
     const feed = [...hold(place(shape(11), 0.5, 0.5), 600),
       ...move(shape(11), [0.5, 0.5], [0.5, 0.9], 400, 'right', 640), ...gap(1080, 400)]
-    expect(run(feed)).toHaveLength(1)
+    expect(capture(feed, letterE)).toHaveLength(1)
   })
 
   it('holds with the hands lowered in between are separate examples', () => {
     const once = (t0: number) => [...hold(place(shape(11), 0.5, 0.5), 600, 'right', t0), ...gap(t0 + 640, 400)]
-    expect(run([...once(0), ...once(1040), ...once(2080)])).toHaveLength(3)
+    expect(capture([...once(0), ...once(1040), ...once(2080)], letterE)).toHaveLength(3)
   })
 
   it('a taught movement is recognised when it is signed again', () => {
     const signed = (j: number) => [...jitter(move(shape(1), [0.3, 0.5], [0.6, 0.4], 900), 0.005, j), ...gap(940, 400)]
-    const examples = [1, 2, 3].flatMap((j) => run(signed(j)))
+    const examples = [1, 2, 3].flatMap((j) => capture(signed(j), thanks))
     expect(examples).toHaveLength(3)
     const s = new SignStream(upsertSign(empty, { text: 'hello', kind: 'sign', examples }, 1))
     signed(4).forEach((f) => s.push(f))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encode, encodeSegment, FEATURES, GAP_FILL_MS, handShape, STEPS, travel } from '@shared/signs/features'
+import { encode, encodeHold, encodeSegment, FEATURES, GAP_FILL_MS, handShape, STEPS, travel } from '@shared/signs/features'
 import { hold, jitter, move, place, shape } from './signs/synth'
 import type { Frame } from '@shared/signs/types'
 
@@ -176,4 +176,37 @@ describe('encodeSegment', () => {
     const swapped = [...hold(shape(3), 200), ...hold(shape(4), 200, 'left', 240)]
     expect(encodeSegment(swapped)).toEqual(encode(swapped))
   })
+})
+
+describe('encodeHold', () => {
+  const hand = shape(3)
+  const held = (points = place(hand, 0.5, 0.5)) => hold(points, 400, 'right', 440)
+
+  it('is the closing hand shape in every row, with no positions', () => {
+    const rows = encodeHold([...move(shape(8), [0.5, 0.9], [0.5, 0.5], 400), ...held()])
+    expect(rows).toHaveLength(STEPS)
+    const want = [...handShape(hand), ...new Array<number>(FEATURES - 63).fill(0)]
+    rows.forEach((row) => row.forEach((v, i) => expect(v).toBeCloseTo(want[i], 5)))
+  })
+
+  it('does not depend on where the hand is or how it got there', () => {
+    const raised = encodeHold([...move(hand, [0.5, 0.9], [0.5, 0.5], 400), ...held()])
+    const elsewhere = encodeHold(held(place(hand, 0.2, 0.3)))
+    raised[0].forEach((v, i) => expect(v).toBeCloseTo(elsewhere[0][i], 5))
+  })
+
+  it('evens out the tracker’s jitter', () => {
+    const off = (rows: number[][]) => Math.hypot(...rows[0].slice(0, 63).map((v, i) => v - handShape(hand)[i]))
+    const shaken = jitter(held(), 0.004, 1)
+    expect(off(encodeHold(shaken))).toBeLessThan(off(encode(shaken)) / 2)
+  })
+
+  it('puts up with a wrong side label and a hand lost for a moment', () => {
+    const film = held()
+    const wrong = film.map((f, i) => (i === 3 ? { t: f.t, hands: [{ ...f.hands[0], side: 'left' as const }] } : f))
+    const lost = film.map((f, i) => (i > 8 ? { t: f.t, hands: [] } : f))
+    for (const frames of [wrong, lost]) encodeHold(frames)[0].forEach((v, i) => expect(v).toBeCloseTo(encodeHold(film)[0][i], 5))
+  })
+
+  it('of no pictures is empty', () => expect(encodeHold([])).toEqual([]))
 })

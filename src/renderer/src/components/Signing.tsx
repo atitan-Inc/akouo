@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ALPHABET,
   MAX_SIGNS,
+  MOVING_LETTERS,
   TAUGHT_EXAMPLES,
   lettersTaught,
   lettersToSetUp,
@@ -12,7 +13,8 @@ import {
   teachState,
   upsertSign
 } from '@shared/signs/library'
-import { MIN_EXAMPLES, match } from '@shared/signs/match'
+import { MIN_EXAMPLES } from '@shared/signs/match'
+import { recognise, toExample } from '@shared/signs/recognise'
 import type { Example, Frame, Library, Sign } from '@shared/signs/types'
 import { useT, type T } from '../i18n'
 import { useApp } from '../state'
@@ -155,28 +157,30 @@ function TeachPanel({
   const [saving, setSaving] = useState(false)
   const shown = useShown()
   const capture = useRef(new ExampleCapture())
-  const { enough, clash } = teachState(examples, library, editing?.id)
+  const taught = { id: editing?.id, text, kind: 'sign' as const }
+  const { enough, clash } = teachState(examples, library, taught)
 
   /** The signs as they would be with this one saved, which is what "Try it" reads against. */
   const withThisSign = (): Library => {
     if (examples.length < MIN_EXAMPLES) return library
     try {
-      return upsertSign(library, { id: editing?.id, text: text.trim() || t('sign.thisSign'), kind: 'sign', examples }, Date.now())
+      return upsertSign(library, { ...taught, text: text.trim() || t('sign.thisSign'), examples }, Date.now())
     } catch {
       return library // for example, the list is full
     }
   }
 
   const onFrame = (frame: Frame) => {
-    const example = capture.current.push(frame)
-    if (!example) return
-    if (trying) setRead(match(withThisSign(), example.frames)?.sign.text ?? '')
-    else setExamples((list) => (list.length < TAUGHT_EXAMPLES ? [...list, example] : list))
+    const cut = capture.current.cut(frame)
+    if (!cut) return
+    if (trying) return setRead(recognise(withThisSign(), cut)?.sign.text ?? '')
+    const example = toExample(taught, cut)
+    if (example) setExamples((list) => (list.length < TAUGHT_EXAMPLES ? [...list, example] : list))
   }
 
   const save = async () => {
     setSaving(true)
-    const saved = await edit((lib) => upsertSign(lib, { id: editing?.id, text, kind: 'sign', examples }, Date.now()))
+    const saved = await edit((lib) => upsertSign(lib, { ...taught, examples }, Date.now()))
     setSaving(false)
     if (saved && shown.current) onClose()
   }
@@ -219,7 +223,7 @@ function TeachPanel({
   )
 }
 
-/** Teaches letters one after another: each is held 3 times, then saved. */
+/** Teaches letters one after another: each is held, or for J and Z made, 3 times, then saved. */
 function AlphabetPanel({
   letters,
   edit,
@@ -240,7 +244,7 @@ function AlphabetPanel({
   const full = examples.length >= TAUGHT_EXAMPLES // being saved
 
   const onFrame = (frame: Frame) => {
-    const example = capture.current.push(frame)
+    const example = capture.current.push(frame, { kind: 'letter', text: letter })
     if (example) setExamples((list) => (list.length < TAUGHT_EXAMPLES ? [...list, example] : list))
   }
 
@@ -263,10 +267,7 @@ function AlphabetPanel({
   return (
     <div className="signing-panel">
       <div className="signing-letter">{big}</div>
-      <div>{t('sign.holdLetter', { letter: big })}</div>
-      <div className="muted small">
-        {t('sign.threeHolds')} {t('sign.jAndZ')}
-      </div>
+      <div>{t(MOVING_LETTERS.includes(letter) ? 'sign.moveLetter' : 'sign.holdLetter', { letter: big })}</div>
       <SignVideo onFrame={onFrame} />
       <div className="signing-count" role="status">
         {t('sign.count', { n: examples.length })}

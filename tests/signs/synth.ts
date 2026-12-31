@@ -76,3 +76,25 @@ export function jitter(frames: Frame[], amount: number, seed: number): Frame[] {
     }))
   }))
 }
+
+/** A hand changing from one shape to another without the wrist moving. */
+export function morph(from: Point[], to: Point[], ms: number, side: HandFrame['side'] = 'right', t0 = 0): Frame[] {
+  return film(ms, t0, side, (part) =>
+    from.map((a, i): Point => [a[0] + (to[i][0] - a[0]) * part, a[1] + (to[i][1] - a[1]) * part, a[2] + (to[i][2] - a[2]) * part])
+  )
+}
+
+/** Pictures with no hands. */
+export function away(ms: number, t0 = 0): Frame[] {
+  return Array.from({ length: Math.round(ms / GAP) + 1 }, (_, i) => ({ t: t0 + i * GAP, hands: [] }))
+}
+
+/** One film after another, each starting a picture after the last. */
+export function inTurn(...films: Frame[][]): Frame[] {
+  let start = 0
+  return films.flatMap((frames) => {
+    const moved = frames.map((f) => ({ ...f, t: f.t - frames[0].t + start }))
+    start = moved[moved.length - 1].t + GAP
+    return moved
+  })
+}

@@ -2,10 +2,10 @@
 //
 // A sign opens at the first picture with a hand. It closes when the hands hold
 // still, when they leave the picture, or when it has gone on for too long.
-import { handShape, travel } from './features'
+import { HOLD_MS, handShape, travel } from './features'
 import type { Frame, HandFrame } from './types'
 
-export const HOLD_MS = 400 // still for this long ends a sign
+export { HOLD_MS }
 export const GONE_MS = 150 // no hand for this long means the hands are gone
 export const MIN_MS = 200 // anything shorter is not a sign
 export const MAX_MS = 6000 // nothing is longer than this
@@ -61,6 +61,7 @@ function same(a: Frame, b: Frame, limit: number): boolean {
 /** What one picture can lead to. */
 export interface Found {
   segment?: Frame[]
+  held?: true // the segment ended with the hands holding still
   leaving?: true // the segment is probably just the hands being lowered after a hold
   handsDown?: true
 }
@@ -75,6 +76,11 @@ export class Segmenter {
 
   push(frame: Frame): Found {
     return frame.hands.length > 0 ? this.withHands(frame) : this.withoutHands(frame)
+  }
+
+  /** Whether a sign has started and not ended yet. */
+  get midSign(): boolean {
+    return this.open.length > 0
   }
 
   /** Signing is stopping: hands back the sign still being made, if it is long enough to be one. */
@@ -101,7 +107,7 @@ export class Segmenter {
 
     if (frame.t - start >= HOLD_MS && this.isStill(now)) {
       this.held = now
-      return this.close(this.open)
+      return { ...this.close(this.open), held: true }
     }
     return frame.t - start >= MAX_MS ? this.close(this.open) : {}
   }

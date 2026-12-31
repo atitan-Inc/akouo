@@ -7,6 +7,7 @@ import type { Frame, HandFrame, Point } from './types'
 
 export const STEPS = 24
 export const FEATURES = 132
+export const HOLD_MS = 400 // still for this long ends a sign, and is what a held letter is read from
 export const GAP_FILL_MS = 150 // a hand lost for no longer than this is filled in
 
 const SHAPE = 63 // 21 points of x, y, z
@@ -118,6 +119,25 @@ function steadySides(frames: Frame[]): Frame[] {
 /** A piece the Segmenter cut out, encoded. Teaching and live signing both use this, so they compare. */
 export function encodeSegment(frames: Frame[]): number[][] {
   return encode(steadySides(frames))
+}
+
+/**
+ * The hand shape a segment ends on, encoded as if nothing else happened: how the hand got there, and
+ * where it is, make no difference. Held letters use this, so one taught by raising the hand is the
+ * same inside a word, where the hand is already up.
+ */
+export function encodeHold(frames: Frame[]): number[][] {
+  if (frames.length === 0) return []
+  const end = frames[frames.length - 1].t
+  const last = fillGaps(steadySides(frames)).filter((f) => end - f.t <= HOLD_MS)
+  const average = (side: HandFrame['side']): number[] => {
+    const shapes = last.flatMap((f) => f.hands.filter((h) => h.side === side).map((h) => handShape(h.points)))
+    // a hand in fewer than half the pictures is the tracker's mistake
+    if (shapes.length * 2 < last.length || !shapes.length) return new Array<number>(SHAPE).fill(0)
+    return shapes[0].map((_, i) => shapes.reduce((sum, s) => sum + s[i], 0) / shapes.length)
+  }
+  const row = [...average('right'), ...average('left'), ...new Array<number>(FEATURES - 2 * SHAPE).fill(0)]
+  return Array.from({ length: STEPS }, () => [...row])
 }
 
 /** How far the wrists moved between two pictures: the larger of the two, in palm sizes. */

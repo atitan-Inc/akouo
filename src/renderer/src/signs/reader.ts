@@ -1,8 +1,7 @@
 // Reads signing: camera → hand tracker → the shared logic that turns movements into text.
 // The floating pill uses it to type, and teaching uses the same camera and cutting so both see hands alike.
 import { Composer } from '@shared/signs/compose'
-import { encodeSegment } from '@shared/signs/features'
-import { match } from '@shared/signs/match'
+import { recognise, toExample, type Cut } from '@shared/signs/recognise'
 import { Segmenter } from '@shared/signs/segment'
 import { smooth } from '@shared/signs/smooth'
 import type { Example, Frame, Library, Sign } from '@shared/signs/types'
@@ -20,10 +19,10 @@ export class SignStream {
   constructor(private library: Library) {}
 
   push(frame: Frame): { added?: Sign; unsure?: true; ended?: true } {
-    const { segment, leaving, handsDown } = this.segmenter.push(frame)
+    const { segment, held, leaving, handsDown } = this.segmenter.push(frame)
     const result: { added?: Sign; unsure?: true; ended?: true } = {}
     if (segment) {
-      const added = this.type(segment)
+      const added = this.type({ segment, held })
       if (added) result.added = added
       // a movement that is probably just the hands being lowered is not worth "Not sure"
       else if (!leaving) result.unsure = true
@@ -37,15 +36,15 @@ export class SignStream {
 
   /** Signing is stopping: types the sign still being made, if it is one that was taught. */
   finish(): { added?: Sign } {
-    const { segment } = this.segmenter.flush()
-    const added = segment && this.type(segment)
+    const { segment, held } = this.segmenter.flush()
+    const added = segment && this.type({ segment, held })
     this.composer.endWord()
     return added ? { added } : {}
   }
 
   /** Adds the taught sign this movement is, if it is clearly one. */
-  private type(segment: Frame[]): Sign | undefined {
-    const found = match(this.library, encodeSegment(segment))
+  private type(cut: Cut): Sign | undefined {
+    const found = recognise(this.library, cut)
     if (!found) return
     this.composer.add(found.sign)
     this.used.add(found.sign.id)
@@ -65,10 +64,16 @@ export class SignStream {
 export class ExampleCapture {
   private segmenter = new Segmenter()
 
-  /** The new example, if this picture completes one. Lowering the hands after a hold is not one. */
-  push(frame: Frame): Example | undefined {
-    const { segment, leaving } = this.segmenter.push(frame)
-    return segment && !leaving ? { frames: encodeSegment(segment) } : undefined
+  /** The new example of `taught`, if this picture completes one. */
+  push(frame: Frame, taught: Pick<Sign, 'kind' | 'text'>): Example | undefined {
+    const cut = this.cut(frame)
+    return cut && toExample(taught, cut)
+  }
+
+  /** The movement or hold this picture completes, if any. Lowering the hands after a hold is not one. */
+  cut(frame: Frame): Cut | undefined {
+    const { segment, held, leaving } = this.segmenter.push(frame)
+    return segment && !leaving ? { segment, held } : undefined
   }
 }
 

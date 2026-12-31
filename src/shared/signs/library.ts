@@ -8,6 +8,7 @@ import { tooClose } from './match'
 import type { Example, Library, Sign } from './types'
 
 export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
+export const MOVING_LETTERS = ['j', 'z'] // made with a movement; every other letter is held still
 export const MAX_SIGNS = 500
 export const MAX_EXAMPLES = 12
 export const TAUGHT_EXAMPLES = 3 // how many times a sign is signed to teach it
@@ -93,9 +94,26 @@ export function lettersTaught(lib: Library): string[] {
     .sort()
 }
 
-/** Whether newly recorded examples are enough to save, and any taught sign they look too much like. */
-export function teachState(examples: Example[], lib: Library, editingId?: string): { enough: boolean; clash: Sign | null } {
-  return { enough: examples.length >= TAUGHT_EXAMPLES, clash: tooClose(lib, examples, editingId) }
+/** Whether this is a letter known by its hand shape alone, rather than by a movement. */
+export function isHeldLetter({ kind, text }: Pick<Sign, 'kind' | 'text'>): boolean {
+  return kind === 'letter' && !MOVING_LETTERS.includes(text)
+}
+
+/** The part of the library a segment is compared with: the held letters, or everything that moves. */
+export function pool(lib: Library, held: boolean): Library {
+  return { ...lib, signs: lib.signs.filter((s) => isHeldLetter(s) === held) }
+}
+
+/**
+ * Whether newly recorded examples of `taught` are enough to save, and any sign they look too much
+ * like, among those they will be compared with. Its `id` is the sign being taught again, if any.
+ */
+export function teachState(
+  examples: Example[],
+  lib: Library,
+  taught: Pick<Sign, 'kind' | 'text'> & { id?: string }
+): { enough: boolean; clash: Sign | null } {
+  return { enough: examples.length >= TAUGHT_EXAMPLES, clash: tooClose(pool(lib, isHeldLetter(taught)), examples, taught.id) }
 }
 
 /**
