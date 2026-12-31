@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { encode, FEATURES, handShape, STEPS, travel } from '@shared/signs/features'
+import { encode, FEATURES, GAP_FILL_MS, handShape, STEPS, travel } from '@shared/signs/features'
 import { hold, jitter, move, place, shape } from './signs/synth'
+import type { Frame } from '@shared/signs/types'
 
 const POSITIONS = 126 // where the six position numbers start in a row
 
@@ -55,6 +56,68 @@ describe('encode', () => {
     const got = encode(frames)[0].slice(POSITIONS)
     const want = [0, 0, 0.3, 0.1, -0.3, -0.1].map((v) => v / palm)
     got.forEach((v, i) => expect(v).toBeCloseTo(want[i], 5))
+  })
+})
+
+describe('encode with two hands', () => {
+  it('does not care which order the tracker lists them in', () => {
+    const left = move(shape(2), [0.6, 0.6], [0.7, 0.4], 800, 'left')
+    const frames = move(shape(1), [0.3, 0.5], [0.4, 0.5], 800).map((f, i) => ({
+      t: f.t,
+      hands: [...f.hands, ...left[i].hands]
+    }))
+    const reversed = frames.map((f) => ({ t: f.t, hands: [...f.hands].reverse() }))
+    expect(encode(reversed)).toEqual(encode(frames))
+  })
+})
+
+describe('encode and time', () => {
+  it('resamples by time, not by picture number', () => {
+    const hand = shape(1)
+    const palm = Math.hypot(...hand[9])
+    const at = (t: number, x: number): Frame => ({ t, hands: [{ side: 'right', points: place(hand, x, 0.5) }] })
+    const rows = encode([at(0, 0.3), at(100, 0.4), at(1000, 0.5)])
+    const t = (1000 * 12) / (STEPS - 1)
+    const x = 0.4 + 0.1 * ((t - 100) / 900)
+    expect(rows[12][POSITIONS]).toBeCloseTo((x - 0.3) / palm, 5)
+  })
+})
+
+describe('encode when the tracker loses a hand', () => {
+  const clean = move(shape(1), [0.3, 0.5], [0.6, 0.4], 1000)
+  const without = (from: number, to: number): Frame[] =>
+    clean.map((f) => (f.t >= from && f.t < to ? { t: f.t, hands: [] } : f))
+  const apart = (a: number[][], b: number[][]) =>
+    a.reduce((sum, row, i) => sum + Math.hypot(...row.map((v, j) => v - b[i][j])), 0) / a.length
+
+  it('fills a short gap from the pictures around it', () => {
+    const lost = without(400, 520)
+    expect(lost.filter((f) => f.hands.length === 0)).toHaveLength(3)
+    expect(apart(encode(lost), encode(clean))).toBeLessThan(0.1)
+  })
+
+  it('holds the nearest hand at the start and the end', () => {
+    const still = hold(shape(1), 1000)
+    const lost = still.map((f) => (f.t < 120 || f.t > 880 ? { t: f.t, hands: [] } : f))
+    expect(apart(encode(lost), encode(still))).toBeLessThan(1e-9)
+  })
+
+  it('leaves a long absence as zeros', () => {
+    expect(GAP_FILL_MS).toBe(150)
+    const rows = encode(without(320, 720))
+    const inside = rows.filter((_, i) => {
+      const t = (1000 * i) / (STEPS - 1)
+      return t >= 320 && t <= 680
+    })
+    expect(inside.length).toBeGreaterThan(5)
+    inside.forEach((row) => expect(row.slice(0, 63).every((v) => v === 0)).toBe(true))
+  })
+
+  it('does not change the pictures it was given', () => {
+    const lost = without(400, 520)
+    const before = structuredClone(lost)
+    encode(lost)
+    expect(lost).toEqual(before)
   })
 })
 

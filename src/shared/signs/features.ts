@@ -7,6 +7,7 @@ import type { Frame, HandFrame, Point } from './types'
 
 export const STEPS = 24
 export const FEATURES = 132
+export const GAP_FILL_MS = 150 // a hand lost for no longer than this is filled in
 
 const SHAPE = 63 // 21 points of x, y, z
 const WRIST = 0
@@ -26,9 +27,50 @@ export function handShape(points: Point[]): number[] {
   return points.flatMap(([px, py, pz]) => [(px - x) / size, (py - y) / size, (pz - z) / size])
 }
 
-/** One row per picture, with positions measured from where the first hand started. */
+/** The point part way from one hand's point to another's. */
+function between(a: Point[], b: Point[], part: number): Point[] {
+  return a.map(([x, y, z], i): Point => [x + (b[i][0] - x) * part, y + (b[i][1] - y) * part, z + (b[i][2] - z) * part])
+}
+
+/** Puts back a hand the tracker lost for a moment, guessed from the pictures around the gap. */
+function fillGaps(frames: Frame[]): Frame[] {
+  const filled = frames.map((f) => ({ t: f.t, hands: [...f.hands] }))
+  for (const side of ['right', 'left'] as const) {
+    const hands = frames.map((f) => f.hands.find((h) => h.side === side))
+    let start = 0
+    while (start < frames.length) {
+      if (hands[start]) {
+        start++
+        continue
+      }
+      let end = start // the first picture after the gap
+      while (end < frames.length && !hands[end]) end++
+      const before = hands[start - 1]
+      const after = hands[end]
+      // how long the hand was gone; at the very end, counted from when it was last seen
+      const gone = after ? frames[end].t - frames[start].t : before ? frames[end - 1].t - frames[start - 1].t : Infinity
+      if (gone <= GAP_FILL_MS) {
+        for (let i = start; i < end; i++) {
+          let points = (before ?? after)!.points
+          if (before && after) {
+            const from = frames[start - 1].t
+            const span = frames[end].t - from
+            points = between(before.points, after.points, span > 0 ? (frames[i].t - from) / span : 0)
+          }
+          filled[i].hands.push({ side, points })
+        }
+      }
+      start = end
+    }
+  }
+  return filled
+}
+
+/** One row per picture, with positions measured from where the first hand started (the right one, if there). */
 function describeFrames(frames: Frame[]): number[][] {
-  const first = frames.find((f) => f.hands.length > 0)?.hands[0]
+  // chosen by side, so the order the tracker lists the hands in does not matter
+  const opening = frames.find((f) => f.hands.length > 0)
+  const first = opening?.hands.find((h) => h.side === 'right') ?? opening?.hands[0]
   const [originX, originY] = first ? first.points[WRIST] : [0, 0]
   const size = first ? palmSize(first.points) : 1
 
@@ -40,15 +82,15 @@ function describeFrames(frames: Frame[]): number[][] {
   return frames.map((frame) => {
     const right = frame.hands.find((h) => h.side === 'right')
     const left = frame.hands.find((h) => h.side === 'left')
-    const between = right && left ? offset(left.points[WRIST], right.points[WRIST]) : [0, 0]
-    return [...pose(right), ...pose(left), ...position(right), ...position(left), ...between]
+    const apart = right && left ? offset(left.points[WRIST], right.points[WRIST]) : [0, 0]
+    return [...pose(right), ...pose(left), ...position(right), ...position(left), ...apart]
   })
 }
 
 /** A movement as STEPS rows evenly spaced in time, so fast and slow signing compare. */
 export function encode(frames: Frame[]): number[][] {
   if (frames.length === 0) return []
-  const rows = describeFrames(frames)
+  const rows = describeFrames(fillGaps(frames))
   const start = frames[0].t
   const length = frames[frames.length - 1].t - start
 
