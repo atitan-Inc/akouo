@@ -1,5 +1,6 @@
 """Words to sounds, reading lip clips, and what the two networks promise."""
 import json
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -20,10 +21,19 @@ def test_words_become_sounds_without_stress_marks():
     assert to_sounds("send zzqqx") is None and to_sounds("") is None
 
 
-def test_there_are_39_sounds_the_same_as_the_dictionarys():
-    import cmudict
+def test_the_dictionary_is_akouos_own_copy_with_its_licence_beside_it():
+    from akouo_models import sounds
 
-    assert len(SOUNDS) == 39 and set(SOUNDS) == {name for name, _ in cmudict.phones()}
+    every = {s for said in sounds._dictionary().values() for s in said}
+    assert len(SOUNDS) == 39 and set(SOUNDS) == every and len(sounds._dictionary()) > 100_000
+    assert "Carnegie Mellon University" in sounds.DICTIONARY.with_name("cmudict.LICENSE").read_text()
+    assert "import cmudict" not in Path(sounds.__file__).read_text()
+    assert to_sounds("aalborg") == ["AO", "L", "B", "AO", "R", "G"]  # a line with a remark at its end
+
+
+def test_in_grid_an_a_is_the_letters_name():
+    assert to_sounds("at a one") == ["AE", "T", "AH", "W", "AH", "N"]
+    assert to_sounds("at a one", letter_names=True) == ["AE", "T", "EY", "W", "AH", "N"]
 
 
 def clip(name: str, **more) -> dict:
@@ -43,7 +53,20 @@ def test_reading_the_manifest_reports_what_is_left_out(tmp_path: Path):
     assert notes["left_out"] == {"licence not allowed": 1, "a word the dictionary doesn't know": 1, "not English": 1, "too long, or too short for its words": 1, "file missing": 1}
     assert notes["unknown_word_share"] == round(1 / 8, 3)
     assert [lips.LipTask.labels[n] for n in to_train[0]["target"]] == ["S", "IY", "M", "IY"]
+    assert (notes["test, people never seen in training"], notes["test, your own clips"]) == (1, 0)
     assert "d" in [i["id"] for i in lips.examples(tmp_path, use="open,research")[0]]
+
+
+def test_your_own_test_clips_are_marked_and_their_sentences_are_not_trained_on(tmp_path: Path):
+    (tmp_path / "clips").mkdir()
+    texts = [f"see me {' '.join(w)}" for w in product(["bob", "you", "at"], repeat=4)]
+    mine = [clip(f"me{n}", text=texts[n % len(texts)], licence="own", speaker="me") for n in range(3 * len(texts))]
+    for c in mine:
+        (tmp_path / c["path"]).touch()
+    (tmp_path / "manifest.jsonl").write_text("".join(json.dumps(c) + "\n" for c in mine))
+    train, test, notes = lips.examples(tmp_path)
+    assert test and all(i["own"] for i in test) and notes["test, your own clips"] == len(test) and notes["test, people never seen in training"] == 0
+    assert not {tuple(i["target"]) for i in train} & {tuple(i["target"]) for i in test}
 
 
 def test_nobody_is_in_both_training_and_test(made_data: Path):

@@ -7,7 +7,7 @@ import torch
 
 from akouo_lips import dataset
 
-from .engine import pictures_needed
+from .engine import pictures_needed, research
 from .networks import LIP_PICTURE, LIP_SIZES, LipNet
 from .sounds import SOUNDS, to_sounds
 
@@ -18,10 +18,14 @@ class LipTask:
     unit, title = "sounds", "Lip model"
     labels = ("nothing", *SOUNDS)
 
-    def __init__(self, size: str = "tiny"):
+    def __init__(self, size: str = "tiny", use: str = "open"):
         if size not in LIP_SIZES:
             raise ValueError(f"The lip model comes in these sizes: {', '.join(LIP_SIZES)}. There is no {size!r}.")
-        self.size, self.name = size, f"lips-{size}"
+        classes = {c.strip() for c in use.split(",")}
+        if not classes <= {"open", "research"}:
+            raise ValueError("--use can be open, or open,research for experiments that never ship.")
+        self.use = ",".join(sorted(classes))
+        self.size, self.name = size, f"lips-{size}" + ("-research" if research(self.use) else "")  # kept apart in its own folder
         self.most_pictures = 600 if size == "tiny" else 1200
 
     def build(self) -> LipNet:
@@ -40,7 +44,12 @@ class LipTask:
     def example_input(self) -> torch.Tensor:
         return torch.from_numpy(np.random.default_rng(0).integers(0, 255, (1, 30, LIP_PICTURE, LIP_PICTURE)).astype(np.float32))
 
-    about = {"input": "grey pictures, 0 to 255, recordings x pictures x 88 x 88: the middle of akouo-lips's 96 x 96 mouth close-up", "pictures_per_second": 25}
+    about = {
+        "input_layout": "1 x pictures x 88 x 88, 32-bit numbers: grey pictures, 0 (black) to 255 (white), top row first",
+        "input_preparation": "the middle 88 x 88 of the 96 x 96 mouth close-up that akouo-lips makes: head tilt removed, centred on the mouth, "
+                             "1.5 times as wide as the distance between the eyes. Do not scale the numbers: the model evens out brightness itself.",
+        "picture_rate": "25",
+    }
 
 
 def read_clip(path: Path) -> np.ndarray:
@@ -77,7 +86,8 @@ def together(recordings: list[np.ndarray], targets: list[list[int]]):
 def examples(data: Path, use: str = "open") -> tuple[list[dict], list[dict], dict]:
     """(clips to train on, clips to test on, what was left out and why).
 
-    Only clips with an allowed licence are used. Test clips show people who are in no training clip.
+    Only clips with an allowed licence are used. Test clips are of two kinds. Most show people who are
+    in no training clip. Those marked `own` are yours: the model may know your face, but not the sentence.
     """
     manifest = data / "manifest.jsonl"
     clips = dataset.load(manifest) if manifest.exists() else []
@@ -95,7 +105,7 @@ def examples(data: Path, use: str = "open") -> tuple[list[dict], list[dict], dic
         if not c.get("language", "en").startswith("en"):
             leave("not English")
             continue
-        sounds = to_sounds(c["text"])
+        sounds = to_sounds(c["text"], letter_names=c.get("source") == "grid")  # GRID says "bin blue at A one now"
         if sounds is None:
             leave("a word the dictionary doesn't know")
             continue
@@ -109,8 +119,9 @@ def examples(data: Path, use: str = "open") -> tuple[list[dict], list[dict], dic
             continue
         part = dataset.split_of(c)
         if part != "val":  # the data tool's third part is kept aside, for tuning by hand
-            (train if part == "train" else test).append({"id": c["id"], "file": file, "frames": c["frames"], "target": target})
+            (train if part == "train" else test).append({"id": c["id"], "file": file, "frames": c["frames"], "target": target, "own": c["licence"] == "own"})
     unknown = left.get("a word the dictionary doesn't know", 0)
-    notes = {"clips": len(clips), "train": len(train), "test": len(test), "left_out": left,
+    notes = {"clips": len(clips), "train": len(train), "test, people never seen in training": sum(not i["own"] for i in test),
+             "test, your own clips": sum(i["own"] for i in test), "left_out": left,
              "unknown_word_share": round(unknown / len(clips), 3) if clips else 0.0}
     return train, test, notes

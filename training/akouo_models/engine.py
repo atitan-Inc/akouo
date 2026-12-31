@@ -3,13 +3,14 @@
 Training uses CTC: the model is told which sounds (or letters) happen in a recording and in what
 order, but not when. It works out the timing itself.
 
-A `Task` (see lips.py and spelling.py) says what is being learned: `name`, `size`, `labels` (label
-0 is "nothing"), `build()`, `batch(items, rng)` and `most_pictures`, how many pictures to look at in
+A `Task` (see lips.py and spelling.py) says what is being learned: `name`, `size`, `use` (the licence
+classes it may learn from), `labels` (label 0 is "nothing"), `build()`, `batch(items, rng)` and `most_pictures`, how many pictures to look at in
 one step. An item is a dict with at least `id`, `frames` and `target` (label numbers).
 """
 import hashlib
 import os
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,27 +42,78 @@ def pictures_needed(target: list[int]) -> int:
 
 # ---- checkpoints -------------------------------------------------------------------------------
 
+class Damaged(RuntimeError):
+    """A checkpoint that can't be read, for example because the disk was full when it was written."""
+
+
 def save(path: Path, state: dict) -> None:
-    """Writes beside the old file, then swaps, so a crash can never leave half a checkpoint."""
+    """Writes beside the old file, makes sure it is on the disk, then swaps. There is never half a checkpoint."""
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(path.name + ".new")
-    torch.save(state, new)
+    with new.open("wb") as f:
+        torch.save(state, f)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(new, path)
 
 
+def research(use: str) -> bool:
+    """Whether a model with this `use` learned from anything a paid product may not use."""
+    return set(use.split(",")) != {"open"}
+
+
 def load(path: Path, task) -> dict:
-    state = torch.load(path, map_location="cpu", weights_only=True)
+    """The checkpoint, if it is one of this task's. Raises Damaged if it can't be read, ValueError if it may not be used."""
+    try:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+        state["name"], state["size"], state["labels"], state["steps"], state["model"], state["learner"]
+    except OSError:
+        raise
+    except Exception as e:  # torch reports damage in many different ways
+        raise Damaged(f"{path} is damaged") from e
+    use = state.get("use")
+    if use is None:
+        raise ValueError(f"{path} doesn't say which data it learned from, so it can't be used. Move it away, or give another --runs folder.")
+    if not set(use.split(",")) <= set(task.use.split(",")):
+        raise ValueError(f"{path} learned from data that this run may not use ({use}; this run allows {task.use}). It is for research only.")
     if (state["name"], state["size"], state["labels"]) != (task.name, task.size, list(task.labels)):
         raise ValueError(f"{path} holds a different model ({state['name']}, {state['size']}), so it can't be used here. Give another --runs folder.")
     return state
 
 
-def model_from(path: Path, task) -> tuple[torch.nn.Module, int]:
-    """The saved model, ready to read with, and how many steps it was trained for."""
-    state = load(path, task)
+def set_aside(path: Path, log=print) -> None:
+    """Renames a damaged checkpoint, so it is out of the way but never lost."""
+    kept = path.with_name(f"{path.stem}-damaged-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}{path.suffix}")
+    os.replace(path, kept)
+    log(f"  {path.name} is damaged. It is kept as {kept.name}.")
+
+
+def load_or_set_aside(path: Path, task, log=print) -> dict | None:
+    """The checkpoint, or None if there is none or it was damaged."""
+    if not path.exists():
+        return None
+    try:
+        return load(path, task)
+    except Damaged:
+        set_aside(path, log)
+        return None
+
+
+def newest(folder: Path, task, log=print) -> dict | None:
+    """Where training carries on from: last.pt, or best.pt if that is gone or damaged, or None to start afresh."""
+    state = load_or_set_aside(folder / "last.pt", task, log)
+    if state is None:
+        state = load_or_set_aside(folder / "best.pt", task, log)
+        if state:
+            log("  starting again from the best model")
+    return state
+
+
+def model_of(state: dict, task) -> torch.nn.Module:
+    """The saved model, ready to read with."""
     model = task.build()
     model.load_state_dict(state["model"])
-    return model.eval(), state["steps"]
+    return model.eval()
 
 
 # ---- training ----------------------------------------------------------------------------------
@@ -105,9 +157,8 @@ def train(task, items: list[dict], folder: Path, minutes: float | None = None, s
     if not items:
         raise ValueError("There are no recordings to train on.")
     began = clock()
-    last = folder / "last.pt"
     dev = device()
-    state = load(last, task) if last.exists() else None
+    state = newest(folder, task, log)
     before = state["steps"] if state else 0
     torch.manual_seed(before)
     model = task.build().to(dev)
@@ -117,8 +168,11 @@ def train(task, items: list[dict], folder: Path, minutes: float | None = None, s
         learner.load_state_dict(state["learner"])
         log(f"  carrying on from step {before}")
 
+    # what the model has ever learned from: what it had seen before, and what this run allows
+    use = ",".join(sorted({*task.use.split(","), *(state["use"].split(",") if state else [])}))
+
     def keep() -> None:
-        save(last, {"name": task.name, "size": task.size, "labels": list(task.labels), "steps": before + done,
+        save(folder / "last.pt", {"name": task.name, "size": task.size, "labels": list(task.labels), "steps": before + done, "use": use, "id": uuid.uuid4().hex,
                     "model": model.state_dict(), "learner": learner.state_dict()})
 
     rng = np.random.default_rng(before)

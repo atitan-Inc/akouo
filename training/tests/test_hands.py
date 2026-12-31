@@ -63,6 +63,17 @@ def test_the_hand_that_is_there_most_is_used_and_a_left_one_is_mirrored():
     assert hands.one_hand(np.full((3, 21, 3), np.nan), np.full((3, 21, 3), np.nan), 1).shape == (0, 63)
 
 
+def test_every_recording_is_brought_to_25_pictures_a_second():
+    ramp = np.repeat(np.arange(1.0, 8.0)[:, None], 63, 1)  # 7 pictures at 30 a second: 0.2 seconds
+    got = hands.at_rate(ramp, np.arange(7) / 30)
+    assert got.shape == (6, 63) and got[:, 0].tolist() == pytest.approx([1, 2.2, 3.4, 4.6, 5.8, 7])
+    # a picture the camera skipped leaves its time: pictures 0, 1, 2 and 6
+    assert len(hands.at_rate(ramp[:4], np.array([0, 1, 2, 6]) / 30)) == 6
+    # a hand that is gone stays gone, never mixed into half a hand
+    ramp[3] = 0
+    assert set(np.unique(hands.at_rate(ramp, np.arange(7) / 30)[2:4, 0]).tolist()) <= {0.0, 3.0, 5.0}
+
+
 def test_reading_googles_files(tmp_path: Path):
     folder, cache = tmp_path / "google", tmp_path / "ready"
     made_up.google(folder, train_people=2, test_people=1, each=3)
@@ -75,7 +86,9 @@ def test_reading_googles_files(tmp_path: Path):
     table = pd.read_parquet(folder / first.path).loc[first.sequence_id]
     side = "left" if first.participant_id % 4 == 0 else "right"
     points = np.stack([table[[f"{a}_{side}_hand_{i}" for i in range(21)]].to_numpy() for a in "xyz"], -1)[2:-2] * [0.75, 1, 0.75]
-    want = hands.hand_shape(points) * (np.tile([-1, 1, 1], 21) if side == "left" else 1)
+    at_30 = hands.hand_shape(points) * (np.tile([-1, 1, 1], 21) if side == "left" else 1)
+    want = hands.at_rate(at_30, np.arange(len(at_30)) / 30)
+    assert len(want) == int((len(at_30) - 1) / 30 * 25) + 1  # 30 pictures a second became 25
     item = next(i for i in items if i["id"] == f"google:{first.file_id}:{first.sequence_id}")
     got = hands.points_of(item)
     assert item["frames"] == len(got) == len(want) and np.allclose(got, want, atol=2e-3)
@@ -94,13 +107,13 @@ def test_googles_files_wait_when_told_to_stop_and_missing_ones_are_reported(tmp_
     next(iter(folder.glob("*/*.parquet"))).unlink()
     answers = iter([None, "the computer is on battery"])
     items, left = hands.read_google(folder, tmp_path / "ready", why_stop=lambda: next(answers), log=lambda *_: None)
-    assert len(items) == 2 and left == {"file missing": 2, "waiting to be read": 2}
+    assert len(items) == 2 and left == {"file missing": 2, "still waiting to be read, because the computer is on battery": 2}
 
 
 def test_reading_akouo_signs_files(tmp_path: Path):
-    made_up.signs_file(tmp_path / "a.json", "abc", prefix="ann")
-    made_up.signs_file(tmp_path / "a (1).json", "abcd", prefix="ann")  # the same person's later export
-    made_up.signs_file(tmp_path / "b.json", "ab", prefix="bob", left_handed=True, seed=5)
+    made_up.signs_file(tmp_path / "ann.json", "abc", prefix="ann")
+    made_up.signs_file(tmp_path / "ann2.json", "abcd", prefix="ann")  # put there by hand: shares signs, so it is the same person
+    made_up.signs_file(tmp_path / "bob.json", "ab", prefix="bob", left_handed=True, seed=5)
     (tmp_path / "newer.json").write_text('{"version": 2, "signs": []}')
     (tmp_path / "other.json").write_text("[1, 2]")
     items, left = hands.read_signs(tmp_path)
@@ -108,11 +121,33 @@ def test_reading_akouo_signs_files(tmp_path: Path):
     by_signer: dict[str, list] = {}
     for i in items:
         by_signer.setdefault(i["signer"], []).append(i["text"])
-    assert {k: sorted(set(v)) for k, v in by_signer.items()} == {"akouo:ann0": ["a", "b", "c", "d"], "akouo:bob0": ["a", "b"]}
-    assert len(by_signer["akouo:ann0"]) == 3 * 4  # the shared recordings are counted once
+    assert {k: sorted(set(v)) for k, v in by_signer.items()} == {"akouo:ann": ["a", "b", "c", "d"], "akouo:bob": ["a", "b"]}
+    assert sorted(len(v) for v in by_signer.values()) == [6, 12]  # recordings in both files are counted once
     # a left hand ends up as the right hand it mirrors
-    bobs = next(i for i in items if i["signer"] == "akouo:bob0" and i["text"] == "a")
-    assert np.allclose(bobs["points"][0], hands.hand_shape(made_up.pose("a")), atol=0.05) and bobs["frames"] == 24
+    bobs = next(i for i in items if i["signer"] == "akouo:bob" and i["text"] == "a")
+    assert np.allclose(bobs["points"][0], hands.hand_shape(made_up.pose("a")), atol=0.05) and bobs["frames"] == 26  # one second at 25 a second
+
+
+def test_a_signer_keeps_their_name_from_export_to_export(tmp_path: Path):
+    folder, mine = tmp_path / "signs", tmp_path / "signs-export.json"
+    made_up.signs_file(mine, "abc", prefix="m")
+    assert hands.add_signs(mine, folder, "ann").name == "ann.json"
+    made_up.signs_file(mine, "bcd", prefix="n")  # later: the first sign was removed, and every id is new
+    with pytest.raises(ValueError, match="already an export called ann"):
+        hands.add_signs(mine.rename(tmp_path / "ann.json"), folder)
+    hands.add_signs(tmp_path / "ann.json", folder, "ann")
+    items, _ = hands.read_signs(folder)
+    assert {i["signer"] for i in items} == {"akouo:ann"} and {i["text"] for i in items} == {"b", "c", "d"}
+
+    made_up.signs_file(tmp_path / "bob.json", "a", prefix="b")
+    assert hands.add_signs(tmp_path / "bob.json", folder).name == "bob.json"  # no name given: the file's own
+    with pytest.raises(ValueError, match="same person"):
+        hands.add_signs(tmp_path / "bob.json", folder, "carl")
+    with pytest.raises(ValueError, match="letters, digits"):
+        hands.add_signs(tmp_path / "bob.json", folder, "../bob")
+    (tmp_path / "x.json").write_text("{}")
+    with pytest.raises(ValueError, match="isn't a signs file"):
+        hands.add_signs(tmp_path / "x.json", folder)
 
 
 def test_a_damaged_signs_file_is_refused(tmp_path: Path):

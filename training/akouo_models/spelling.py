@@ -17,7 +17,7 @@ LONGEST = 1000  # pictures; longer recordings would not fit in memory
 
 class SpellingTask:
     unit, title = "letters", "Fingerspelling model"
-    name, size = "spelling", "small"
+    name, size, use = "spelling", "small", "open"  # Google's recordings are CC BY, the rest are your own exports
     labels = ("nothing", *LETTERS)
     most_pictures = 6000
 
@@ -38,8 +38,13 @@ class SpellingTask:
     def example_input(self) -> torch.Tensor:
         return torch.from_numpy(np.random.default_rng(0).normal(0, 1, (1, 40, hands.SHAPE)).astype(np.float32))
 
-    about = {"input": "one hand's 63 numbers per picture, recordings x pictures x 63, as handShape in the app makes them; "
-                      "a left hand has its x numbers negated first; all zeros where no hand is seen"}
+    about = {
+        "input_layout": "1 x pictures x 63, 32-bit numbers: one hand's 21 points per picture, each x, y, z, in MediaPipe's order",
+        "input_preparation": "x and z are multiplied by the picture's width / height first. Then, as handShape in the app does: the wrist (point 0) is "
+                             "taken away from every point, and all is divided by the distance from the wrist to point 9 (1 if that is 0). For a left hand, x is "
+                             "then negated. Pictures before the hand first appears and after it is last seen are cut off; in between, a picture with no hand is all zeros.",
+        "picture_rate": str(hands.RATE),
+    }
 
 
 def split_of(signer: str) -> str:
@@ -62,11 +67,12 @@ def examples(data: Path, why_stop=lambda: None, log=print) -> tuple[list[dict], 
         if not text or any(c not in LETTERS for c in text):
             why = "a character the model doesn't know"
         else:
+            item["own"] = False
             item["target"] = [1 + LETTERS.index(c) for c in text]
             why = "too long, or too short for its letters" if not pictures_needed(item["target"]) <= item["frames"] <= LONGEST else None
         if why:
             left[why] = left.get(why, 0) + 1
         else:
             (test if split_of(item["signer"]) == "test" else train).append(item)
-    notes = {"recordings": len(google) + len(signs), "signers": len({i["signer"] for i in [*train, *test]}), "train": len(train), "test": len(test), "left_out": left}
+    notes = {"recordings": len(google) + len(signs), "signers": len({i["signer"] for i in [*train, *test]}), "train": len(train), "test, people never seen in training": len(test), "left_out": left}
     return train, test, notes
