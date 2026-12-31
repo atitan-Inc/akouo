@@ -1,4 +1,5 @@
 """Every limit that keeps the nightly run out of the way, tried with made-up power, disk and clocks."""
+import os
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ import pytest
 pytest.importorskip("torch", reason="the training add-on is not installed")
 
 from akouo_models import settings
-from akouo_models.limits import Limits, free_gb, on_mains, only_one, used_gb
+from akouo_models.limits import Limits, free_gb, keep_awake, on_mains, only_one, used_gb
 from akouo_models.settings import Settings
 
 HERE = Path(__file__).parents[1]
@@ -78,7 +79,29 @@ def test_it_stops_when_unplugged_or_when_the_disk_fills_up():
 
 def test_the_most_disk_to_use():
     assert limits(used=49).no_room() is None and limits(used=49).room_gb() == 1
-    assert limits(used=51).no_room() == "akouo's training files have reached their limit of 50 GB"
+    assert limits(used=51).no_room() == "the files akouo made have reached their limit of 50 GB"
+
+
+def test_recordings_you_put_there_do_not_count_against_the_disk_limit(tmp_path: Path):
+    """Real files: 3 MB of source recordings under a limit of 2 MB, measured for real."""
+    data, runs = tmp_path / "data", tmp_path / "runs"
+    for place, size in (("spelling/google/train_landmarks/1.parquet", 3_000_000), ("raw/mine/video.mp4", 3_000_000), ("clips/a/0.mp4", 400_000),
+                        ("spelling/ready/1.npy", 300_000), ("nightly-raw/v/video.mp4", 200_000)):
+        (data / place).parent.mkdir(parents=True, exist_ok=True)
+        (data / place).write_bytes(b"1" * size)
+    runs.mkdir()
+    (runs / "last.pt").write_bytes(b"1" * 100_000)
+    night = Limits(Settings(max_disk_gb=0.002), data, runs)
+    assert night.no_room() is None and night.room_gb() == pytest.approx(0.001)  # 1 MB of 2 is used
+    (data / "clips" / "a" / "1.mp4").write_bytes(b"1" * 1_100_000)
+    assert "reached their limit" in night.no_room()
+
+
+def test_a_mac_is_kept_awake_only_while_this_program_runs():
+    started = []
+    keep_awake("Darwin", started.append)
+    keep_awake("Linux", started.append)
+    assert started == [["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())]]
 
 
 def test_training_time_is_shared_and_leaves_time_for_scoring():

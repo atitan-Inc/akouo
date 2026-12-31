@@ -49,6 +49,21 @@ def used_gb(*folders: Path) -> float:
     return total / GB
 
 
+def written(data: Path, runs: Path) -> list[Path]:
+    """The folders that akouo's own tools fill. Recordings you put in place yourself, such as Google's, are not
+    counted against the disk limit, and nor is data/raw, where your downloads by hand go."""
+    return [data / "clips", data / "nightly-raw", data / "spelling" / "ready", runs]
+
+
+def keep_awake(system: str = platform.system(), start=subprocess.Popen):
+    """Stops a Mac falling asleep for as long as this program runs. Does nothing elsewhere."""
+    if system == "Darwin":
+        try:
+            start(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+        except OSError:
+            pass  # the run still works; the Mac may just fall asleep
+
+
 @contextmanager
 def only_one(runs: Path):
     """Yields True if nothing else is training in this folder, False if something is.
@@ -107,11 +122,11 @@ class Limits:
         return None
 
     def room_gb(self) -> float:
-        """How much more akouo may put on the disk. Below zero when it is over its limit."""
-        return self.s.max_disk_gb - self.used(self.data, self.runs)
+        """How much more akouo's tools may put on the disk. Below zero when they are over the limit."""
+        return self.s.max_disk_gb - self.used(*written(self.data, self.runs))
 
     def no_room(self) -> str | None:
-        return f"akouo's training files have reached their limit of {self.s.max_disk_gb:g} GB" if self.room_gb() <= 0 else None
+        return f"the files akouo made have reached their limit of {self.s.max_disk_gb:g} GB" if self.room_gb() <= 0 else None
 
     def training_minutes(self, models_left: int) -> float:
         """How long the next model may train, leaving time for the others and for scoring."""

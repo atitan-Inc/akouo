@@ -21,13 +21,14 @@ def plist(settings_file: Path, runs: Path, training: Path = TRAINING, python: st
     folders += ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     return plistlib.dumps({
         "Label": LABEL,
-        # caffeinate -i stops the Mac falling asleep while the run is going, and only then
-        "ProgramArguments": ["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10", python, "-m", "akouo_models.cli",
-                             "--data", str(training / "data"), "--runs", str(runs), "nightly", "--settings", str(settings_file)],
+        # Python is the job itself, with nothing around it, so being told to stop reaches it and it can save
+        "ProgramArguments": [python, "-m", "akouo_models.cli", "--data", str(training / "data"), "--runs", str(runs),
+                             "nightly", "--settings", str(settings_file), "--log", log],
+        "ExitTimeOut": 60,  # seconds it gets to save before it is cut off
         "WorkingDirectory": str(training),
         "StartCalendarInterval": {"Hour": read(settings_file).start_hour, "Minute": 0},
         "RunAtLoad": False,
-        "Nice": 10,
+        "Nice": 15,
         "LowPriorityIO": True,
         "StandardOutPath": log,
         "StandardErrorPath": log,

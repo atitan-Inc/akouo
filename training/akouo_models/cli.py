@@ -19,7 +19,7 @@ def _parser() -> argparse.ArgumentParser:
 
     def size(s):
         s.add_argument("--size", default="tiny", choices=["tiny", "base"], help="tiny (default) for a laptop, base for graphics cards")
-        s.add_argument("--use", default="open", help="open (default), or open,research for experiments that never ship")
+        s.add_argument("--use", default="open", help="open (default), or open,research for experiments that never ship; those models are kept in a folder of their own")
 
     for name, what in (("lips", "train the lip model, carrying on from last time"), ("spelling", "train the fingerspelling model, carrying on from last time")):
         s = sub.add_parser(name, help=what)
@@ -28,7 +28,7 @@ def _parser() -> argparse.ArgumentParser:
         if name == "lips":
             size(s)
 
-    s = sub.add_parser("score", help="how much a model gets wrong on people it never trained on")
+    s = sub.add_parser("score", help="how much a model gets wrong on recordings it never trained on")
     s.add_argument("model", choices=["lips", "spelling"])
     s.add_argument("--which", default="best", choices=["best", "last"])
     size(s)
@@ -39,8 +39,13 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--out", type=Path, help="where to write it (default: beside the model)")
     size(s)
 
+    s = sub.add_parser("add-signs", help="add an akouo signs file (My signs, Export) to the fingerspelling data")
+    s.add_argument("file", type=Path)
+    s.add_argument("--name", help="whose signs they are; use the same name for the same person every time (default: the file's name)")
+
     s = sub.add_parser("nightly", help="one nightly run: new data, training, scoring, keep the better model")
     s.add_argument("--settings", type=Path, default=TRAINING / "nightly.toml")
+    s.add_argument("--log", type=Path, help="write messages to this file and keep the last few nights' files (used by the Mac schedule)")
     s.add_argument("--now", action="store_true", help="run at any hour; the power, disk and time limits still apply")
 
     s = sub.add_parser("status", help="what the runs did, in plain words")
@@ -58,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # lets an Apple chip use the processor for anything its graphics can't do
     os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")  # idle workers sleep instead of spinning, which leaves the computer free for other programs
     try:
-        import cmudict, onnx, onnxruntime, pyarrow, torch  # noqa: E401, F401
+        import onnx, onnxruntime, pyarrow, torch  # noqa: E401, F401
     except ImportError as e:
         sys.exit(f"{NEEDS}\n({e})")
     try:
@@ -70,11 +75,13 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _run(a: argparse.Namespace) -> None:
-    from . import engine, history, improve, limits, lips, nightly, settings, spelling
-    from .export import export
+    from . import engine, hands, history, improve, limits, lips, nightly, settings, spelling
+    from .export import export, file_name
 
     data, runs = a.data.resolve(), a.runs.resolve()
     if a.cmd == "nightly":
+        if a.log:
+            history.new_log(a.log)
         s = settings.read(a.settings)
         signal.signal(signal.SIGTERM, signal.default_int_handler)  # being told to end counts as Ctrl-C, so progress is saved
         sources = a.settings.resolve().parent / Path(s.sources).expanduser()
@@ -83,14 +90,18 @@ def _run(a: argparse.Namespace) -> None:
             sys.exit(1)
         return
 
+    if a.cmd == "add-signs":
+        print(f"Added as {hands.add_signs(a.file, data / 'spelling' / 'signs', a.name)}")
+        return
+
     name = a.cmd if a.cmd in ("lips", "spelling") else a.model
-    task = lips.LipTask(a.size) if name == "lips" else spelling.SpellingTask()
+    task = lips.LipTask(a.size, a.use) if name == "lips" else spelling.SpellingTask()
     folder = runs / task.name
     if a.cmd == "export":
         source = folder / f"{a.which}.pt"
         if not source.exists():
             raise ValueError(f"There is no {a.which} model yet: {source} does not exist.")
-        out = a.out or folder / f"{a.which}.onnx"
+        out = a.out or folder / file_name(a.which, task.use)
         difference = export(task, source, out)
         print(f"Wrote {out}. Its answers match the original's (largest difference {difference:.6f}).")
         return
@@ -103,10 +114,11 @@ def _run(a: argparse.Namespace) -> None:
             raise ValueError(f"There is no {a.which} model yet: {source} does not exist.")
         if not test:
             raise ValueError("There are no test recordings: nobody in the data is in the test part yet.")
-        got = engine.score(task, engine.model_from(source, task)[0], test)
-        if got is None:
+        got = improve.score_kinds(task, engine.load(source, task), test, most=len(test))
+        if not got:
             raise ValueError("None of the test recordings could be read.")
-        print(f"{100 * got.rate:.1f}% of {task.unit} wrong ({got.wrong} of {got.total}, in {got.recordings} recordings of people it never trained on)")
+        for kind, s in got.items():
+            print(f"{100 * s.rate:.1f}% of {task.unit} wrong {history.KINDS[kind]} ({s.wrong} of {s.total}, in {s.recordings} recordings)")
         return
 
     if not train:

@@ -8,7 +8,7 @@ from pathlib import Path
 from . import history, lips, newdata, spelling
 from .engine import train as train_model
 from .improve import export_best, improve
-from .limits import Limits, only_one
+from .limits import Limits, keep_awake, only_one
 from .settings import Settings
 
 
@@ -17,7 +17,7 @@ def _problem(e: Exception) -> str:
 
 
 def run(settings: Settings, data: Path, runs: Path, sources: Path, limits: Limits, take_in=newdata.run_separately, trainer=train_model,
-        now=datetime.now, log=print) -> dict:
+        now=datetime.now, awake=keep_awake, log=print) -> dict:
     """One night. Returns what was added to the history.
 
     A step that fails is written down and the next step still runs.
@@ -35,6 +35,7 @@ def run(settings: Settings, data: Path, runs: Path, sources: Path, limits: Limit
         if why:
             return done(not_run=why)
 
+        awake()
         try:
             _steps(entry, settings, data, runs, sources, limits, take_in, trainer, log)
         except KeyboardInterrupt:
@@ -56,7 +57,7 @@ def _steps(entry: dict, settings: Settings, data: Path, runs: Path, sources: Pat
 
     models = entry["models"] = {}
     jobs = [(lips.LipTask(settings.lip_size), lambda: lips.examples(data)),
-            (spelling.SpellingTask(), lambda: spelling.examples(data, why_stop=lambda: limits.why_stop() or limits.no_room(), log=log))]
+            (spelling.SpellingTask(), lambda: spelling.examples(data, why_stop=limits.why_stop, log=log))]
     for n, (task, examples) in enumerate(jobs):
         why = limits.why_stop()
         if why:

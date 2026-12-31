@@ -14,7 +14,8 @@ torch = pytest.importorskip("torch", reason="the training add-on is not installe
 
 from akouo_models import engine, history, lips, nightly, spelling
 from akouo_models.cli import main
-from akouo_models.limits import only_one
+from akouo_models.improve import best_record
+from akouo_models.limits import Limits, only_one
 from akouo_models.settings import Settings
 from test_nightly_limits import limits
 
@@ -73,7 +74,7 @@ def test_two_nights_the_second_one_worse(place, trained):
         assert a["new_best"] and a["score"] < 0.6 and a["best_before"] is None
         assert not b["new_best"] and b["score"] > a["score"] and b["best_before"] == a["score"]
         assert (runs / n / "best.pt").read_bytes() == best[n] and (runs / n / "best.onnx").read_bytes() == exported[n]
-        assert json.loads((runs / n / "best.json").read_text())["score"] == a["score"]
+        assert best_record(runs / n)["score"] == a["score"]
 
     lines = (runs / "history.jsonl").read_text().splitlines()
     assert len(lines) == 2 and [json.loads(line) for line in lines] == [first, second]
@@ -135,13 +136,79 @@ def test_unplugging_halfway_stops_the_night_and_keeps_what_was_learned(place):
 def test_a_step_that_fails_is_written_down_and_the_rest_goes_on(place):
     data, runs = place
     (data.parent / "sources.toml").touch()
-    (runs / "lips-tiny" / "last.pt").write_bytes(b"damaged")
+    (runs / "lips-tiny" / "last.pt").unlink()
+    (runs / "lips-tiny" / "last.pt").mkdir()  # something no program can read as a file
 
     def no_internet(*_, **__):
         raise RuntimeError("no internet")
 
     entry = nightly.run(Settings(), data, runs, data.parent / "sources.toml", limits(), no_internet, three_steps, log=quiet)
     assert entry["data"] == {"error": "no internet"} and entry["models"]["lips-tiny"]["error"] and entry["models"]["spelling"]["new_best"]
+
+
+def test_damaged_files_cost_one_night_nothing(place):
+    """A cut short manifest, checkpoint, score and history: the night still trains and scores, and status still answers."""
+    data, runs = place
+    nightly.run(Settings(new_video_hours=0), data, runs, data / "none", limits(), None, three_steps, log=quiet)
+    with (data / "manifest.jsonl").open("a") as f:
+        f.write('{"id": "cut sho')
+    for name in TASKS:
+        with (runs / name / "last.pt").open("r+b") as f:
+            f.truncate(1000)
+        (runs / name / "best.json").write_text('{"score"')
+        (runs / name / "best.onnx").write_bytes(b"half")
+    with (runs / "history.jsonl").open("a") as f:
+        f.write('{"started": "20')
+    assert "best so far" in history.status(runs)
+    entry = nightly.run(Settings(new_video_hours=0), data, runs, data / "none", limits(), None, three_steps, log=quiet)
+    assert all("score" in m and "error" not in m for m in entry["models"].values())
+    assert all((runs / n / "best.onnx").stat().st_size > 1e6 and list((runs / n).glob("last-damaged-*.pt")) for n in TASKS)
+    assert len(history.read(runs)) == 2
+
+
+def test_status_answers_whatever_state_the_files_are_in(place):
+    _, runs = place
+    for name in TASKS:
+        (runs / name / "best.pt").write_bytes(b"half")
+        (runs / name / "best.json").write_bytes(b"\xff\x00")
+    (runs / "history.jsonl").write_bytes(b'\xff\xfe\n[1]\n{"started": "2027-01-05T02:00:00"}\n{"finished": 3}\n')
+    said = history.status(runs)
+    assert said.count("its score can't be read") == 2 and "A run whose record is damaged." in said
+
+
+def test_source_recordings_over_the_disk_limit_are_still_trained_on(made_data: Path, tmp_path: Path):
+    """Google's files are far larger than the limit. Measured on real files, with the real disk check."""
+    data, runs = tmp_path / "data", tmp_path / "runs"
+    shutil.copytree(made_data, data, ignore=shutil.ignore_patterns("ready", "clips", "manifest.jsonl"))
+    google = sum(p.stat().st_size for p in (data / "spelling" / "google").rglob("*") if p.is_file()) / 1e9
+    s = Settings(max_disk_gb=google / 2, min_free_gb=0, new_video_hours=0)
+    entry = nightly.run(s, data, runs, data / "none", Limits(s, data, runs, night_only=False), None, three_steps, log=quiet)
+    assert entry["models"]["spelling"]["recordings"] > 100 and "waiting" not in str(entry)
+
+
+def test_status_says_why_recordings_are_waiting(made_data: Path, tmp_path: Path):
+    data, runs = tmp_path / "data", tmp_path / "runs"
+    shutil.copytree(made_data, data, ignore=shutil.ignore_patterns("ready", "signs", "clips", "manifest.jsonl"))
+    night = limits(Settings(new_video_hours=0), check_every_s=0)
+    looked = []
+
+    def free(_):
+        looked.append(1)
+        return 100 if len(looked) <= 6 else 1  # the disk fills up just as reading begins
+
+    night.free = free
+    nightly.run(night.s, data, runs, data / "none", night, None, three_steps, log=quiet)
+    assert re.search(r"Not trained: no recordings to train on\. Left out: still waiting to be read, because less than 20 GB of disk is free \(180\)\.", history.status(runs))
+
+
+def test_each_night_has_its_own_log_and_the_last_few_are_kept(tmp_path: Path):
+    log = tmp_path / "nightly.log"
+    code = "import sys, subprocess; from pathlib import Path; from akouo_models.history import new_log; new_log(Path(sys.argv[1])); print('night', sys.argv[2], flush=True); subprocess.run(['echo', 'from a program it started'])"
+    for night in range(10):
+        with log.open("a") as f:  # as launchd does: it opens the file before the program starts
+            subprocess.run([sys.executable, "-c", code, str(log), str(night)], stdout=f, stderr=f, check=True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["nightly.1.log", "nightly.2.log", "nightly.3.log", "nightly.4.log", "nightly.5.log", "nightly.6.log", "nightly.log"]
+    assert log.read_text() == "night 9\nfrom a program it started\n" and (tmp_path / "nightly.6.log").read_text().startswith("night 3\n")
 
 
 def test_with_no_data_it_says_so(tmp_path: Path):
@@ -194,16 +261,38 @@ def test_the_mac_schedule(tmp_path: Path):
     made = subprocess.run([str(script), "--print"], capture_output=True, env=env, check=True).stdout
     p = plistlib.loads(made)
     assert p["Label"] == "ai.akouo.training" and p["StartCalendarInterval"] == {"Hour": 3, "Minute": 0} and p["RunAtLoad"] is False
-    assert p["Nice"] == 10 and p["LowPriorityIO"] is True
+    assert p["Nice"] == 15 and p["LowPriorityIO"] is True and p["ExitTimeOut"] == 60
+    # Python is the job itself, so that being told to stop reaches it
     command = p["ProgramArguments"]
-    assert command[:5] == ["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10"] and Path(command[5]).exists()
-    assert command[6:8] == ["-m", "akouo_models.cli"] and command[-3:] == ["nightly", "--settings", str(tmp_path / "nightly.toml")]
+    assert Path(command[0]).exists() and Path(command[0]).name.startswith("python") and command[1:3] == ["-m", "akouo_models.cli"]
+    assert command[-5:] == ["nightly", "--settings", str(tmp_path / "nightly.toml"), "--log", p["StandardOutPath"]]
     assert p["StandardOutPath"] == p["StandardErrorPath"] == str(HERE / "runs" / "nightly.log")
     assert "/opt/homebrew/bin" in p["EnvironmentVariables"]["PATH"].split(":") and p["WorkingDirectory"] == str(HERE)
     # the command it names is one akouo-train understands
-    shown = subprocess.run([*command[5:], "--help"], capture_output=True, text=True, cwd=HERE)
+    shown = subprocess.run([*command, "--help"], capture_output=True, text=True, cwd=HERE)
     assert shown.returncode == 0 and "--settings" in shown.stdout
 
     (tmp_path / "nightly.toml").write_text("start_hour = 30\n")
     bad = subprocess.run([str(script), "--print"], capture_output=True, text=True, env=env)
     assert bad.returncode != 0 and "hours from 0 to 23" in bad.stderr and not bad.stdout
+
+
+def test_installing_and_removing_the_mac_schedule(tmp_path: Path):
+    """The whole script, with a stand-in for macOS that refuses the schedule twice, as a Mac may just after the old one is removed."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "uname").write_text("#!/bin/sh\necho Darwin\n")
+    (bin_ / "launchctl").write_text(f'#!/bin/sh\necho "$1" >> {tmp_path}/calls\n[ "$1" != bootstrap ] || [ "$(grep -c bootstrap {tmp_path}/calls)" -ge "${{NEEDS:-3}}" ]\n')
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    (tmp_path / "nightly.toml").touch()
+    script = str(HERE / "scripts" / "install-nightly-mac.sh")
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "AKOUO_NIGHTLY_SETTINGS": str(tmp_path / "nightly.toml"), "AKOUO_NIGHTLY_RUNS": str(tmp_path / "runs"), "AKOUO_WAIT_SECONDS": "0"}
+    done = subprocess.run([script], capture_output=True, text=True, env=env)
+    schedule = tmp_path / "Library" / "LaunchAgents" / "ai.akouo.training.plist"
+    assert done.returncode == 0 and "Installed" in done.stdout and (tmp_path / "calls").read_text().split() == ["bootout", *["bootstrap"] * 3]
+    assert plistlib.loads(schedule.read_bytes())["StandardOutPath"] == str(tmp_path / "runs" / "nightly.log")
+    assert subprocess.run([script, "--uninstall"], env=env, capture_output=True).returncode == 0 and not schedule.exists()
+    (tmp_path / "calls").unlink()
+    refused = subprocess.run([script], capture_output=True, text=True, env={**env, "NEEDS": "99"})
+    assert refused.returncode == 1 and "did not accept the schedule" in refused.stderr

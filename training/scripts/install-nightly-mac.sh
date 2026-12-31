@@ -8,6 +8,7 @@ set -euo pipefail
 
 training="$(cd "$(dirname "$0")/.." && pwd)"
 settings="${AKOUO_NIGHTLY_SETTINGS:-$training/nightly.toml}"
+runs="${AKOUO_NIGHTLY_RUNS:-$training/runs}"
 python="$training/.venv/bin/python"
 label="ai.akouo.training"
 plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -17,7 +18,7 @@ make_plist() {
     echo "The training tool isn't set up yet. See Setup in training/README.md." >&2
     exit 1
   fi
-  (cd "$training" && "$python" -m akouo_models.launchd "$settings" "$training/runs")
+  (cd "$training" && "$python" -m akouo_models.launchd "$settings" "$runs")
 }
 
 case "${1:-}" in
@@ -45,10 +46,22 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 made="$(make_plist)" # made first, so a mistake in nightly.toml leaves the old schedule alone
-mkdir -p "$training/runs" "$(dirname "$plist")"
+mkdir -p "$runs" "$(dirname "$plist")"
 printf '%s\n' "$made" > "$plist"
 launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$plist"
+# macOS takes a moment to let go of the old schedule, and refuses the new one until then
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  if launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null; then
+    installed=yes
+    break
+  fi
+  sleep "${AKOUO_WAIT_SECONDS:-1}"
+done
+if [ -z "${installed:-}" ]; then
+  echo "macOS did not accept the schedule. Try again in a minute. If it still fails, this shows why:" >&2
+  echo "  launchctl bootstrap gui/$(id -u) $plist" >&2
+  exit 1
+fi
 echo "Installed. It starts every night at the start_hour in $settings."
 echo "What it did:  .venv/bin/akouo-train status"
-echo "Its messages: $training/runs/nightly.log"
+echo "Its messages: $runs/nightly.log"

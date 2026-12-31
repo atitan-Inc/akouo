@@ -10,13 +10,14 @@ finish_hour = 7
 train_minutes = 60
 
 # How many hours of new video to take in each night, and the most time to spend on that.
-# 0 hours means: take in nothing, only train. The videos come from the sources file below.
+# A single video longer than this is passed over. 0 hours means: take in nothing, only train. The videos come from the sources file below.
 new_video_hours = 1
 new_video_minutes = 90
 sources = "sources.toml"
 
-# The most disk space the data and runs folders may hold together before no more video is taken in,
-# and how much of the disk must always stay free. Below that, the run stops.
+# The most disk space the files akouo makes may take (clips, its own downloads and models) before no
+# more video is taken in. Recordings you put in place yourself are not counted.
+# And how much of the disk must always stay free. Below that, the run stops.
 max_disk_gb = 50
 min_free_gb = 20
 

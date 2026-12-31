@@ -2,7 +2,7 @@
 
 It works in its own folder, data/nightly-raw. What you download by hand into data/raw is never
 prepared or deleted here. Videos are taken one at a time: download, cut into clips, delete the
-download, next. Only videos with an open licence and captions written by a person are taken.
+download, next. Nothing outside that folder is ever deleted. Only videos with an open licence and captions written by a person are taken.
 
 The work runs as a separate program (`python -m akouo_models.newdata`), so that the nightly run can
 end it at once when the laptop is unplugged, even halfway through a long video.
@@ -18,8 +18,10 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from akouo_lips import collect, dataset, media
+from akouo_lips import collect, dataset, files, media
 
+IN_A_ROW = 3  # failures one after another that end the night: something is wrong that more videos won't fix
+MOST_TRIES = 3  # nights a video that can't be prepared is tried before it is left out for good
 GB_PER_HOUR = 2.0  # a generous guess for 720p video, so a download can't overshoot the disk limit
 USE, CAPTIONS = {"open"}, {"written"}
 
@@ -59,8 +61,32 @@ def _listed(data: Path, sources_file: Path, sources: list[dict], find, log) -> I
         except Exception as e:  # one source that doesn't answer must not stop the others
             log(f"  couldn't look at {source['url']}: {str(e)[:200]}")
     if found:
-        kept.write_text("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in found))
+        files.write(kept, "".join(json.dumps(v, ensure_ascii=False) + "\n" for v in found))
     yield from found
+
+
+def _inside(raw: Path, video: str) -> bool:
+    """Whether this name is a plain folder inside akouo's own downloads folder, and so safe to write and delete."""
+    folder = raw / video
+    return folder != raw and not folder.is_symlink() and folder.resolve().parent == raw.resolve()
+
+
+def _delete(raw: Path, video: str) -> None:
+    if not _inside(raw, video):
+        raise ValueError(f"{raw / video} is not inside akouo's own downloads folder, so it was not deleted")
+    shutil.rmtree(raw / video, ignore_errors=True)
+
+
+def _read_failed(path: Path) -> dict[str, int]:
+    """How many nights each video could not be used. A damaged file only means that counting starts again."""
+    try:
+        return {str(k): int(n) for k, n in json.loads(path.read_text()).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+class _Enough(Exception):
+    """Too many failures one after another."""
 
 
 def take_in(data: Path, sources_file: Path, hours: float, room_gb: float, log=print, find=collect.find, download=collect.download, prepare=prepare) -> dict:
@@ -69,75 +95,128 @@ def take_in(data: Path, sources_file: Path, hours: float, room_gb: float, log=pr
     raw.mkdir(parents=True, exist_ok=True)
     sources = collect.read_sources(sources_file)
     used, tried = already_used(data), set()
-    total = {"videos": 0, "video_hours": 0.0, "clips": 0, "clip_hours": 0.0, "problems": 0}
+    failed = _read_failed(data / "nightly-failed.json")
+    total = {"videos": 0, "video_hours": 0.0, "clips": 0, "clip_hours": 0.0, "problems": 0, "too_long": 0}
+    in_a_row = 0
 
-    def fits(seconds: float) -> bool:
+    def fits(video: str, seconds: float) -> bool:
+        if seconds / 3600 > hours:
+            total["too_long"] += 1
+            tried.add(video)
+            log(f"  {video} is {seconds / 3600:.1f} hours long, more than the {hours:g} hours a night may take (new_video_hours), so it is passed over")
+            return False
         return total["video_hours"] + seconds / 3600 <= hours and seconds / 3600 * GB_PER_HOUR <= room_gb
+
+    def never_again(video: str) -> None:
+        files.append(data / "nightly-skipped.txt", [video])
+
+    def failure(video: str, why: str, for_good: bool) -> None:
+        """Notes a video that failed. Damaged ones are given up after MOST_TRIES nights; failed downloads never are."""
+        nonlocal in_a_row
+        total["problems"] += 1
+        in_a_row += 1
+        failed[video] = failed.get(video, 0) + 1
+        if for_good and failed[video] >= MOST_TRIES:
+            log(f"  {why}. That was night {failed[video]}, so it is left out from now on")
+            never_again(video)
+            del failed[video]
+        else:
+            log(f"  {why}. It is tried again another night")
+        files.write(data / "nightly-failed.json", json.dumps(failed))
+        if in_a_row >= IN_A_ROW:
+            raise _Enough
 
     def finish(video: str, seconds: float) -> None:
         """Cuts one download into clips, then deletes it."""
+        nonlocal in_a_row
         try:
             made = prepare(raw, data)
-            total["clips"] += made["clips"]
-            total["clip_hours"] += made["hours"]
-        except Exception as e:  # a damaged video: leave it out from now on
-            log(f"  {video} couldn't be prepared: {str(e)[:200]}")
-            total["problems"] += 1
-            never_again(video)
+        except Exception as e:
+            _delete(raw, video)
+            failure(video, f"{video} couldn't be prepared: {str(e)[:200]}", for_good=True)
+            return
+        _delete(raw, video)
+        in_a_row = 0
+        if failed.pop(video, None):
+            files.write(data / "nightly-failed.json", json.dumps(failed))
+        total["clips"] += made["clips"]
+        total["clip_hours"] += made["hours"]
         total["videos"] += 1
         total["video_hours"] += seconds / 3600
-        shutil.rmtree(raw / video, ignore_errors=True)
 
-    def never_again(video: str) -> None:
-        with (data / "nightly-skipped.txt").open("a") as f:
-            f.write(video + "\n")
-
-    # What a night that was cut short left behind: finish whole downloads, delete half ones.
-    for folder in sorted(p for p in raw.iterdir() if p.is_dir()):
-        if (folder / "video.mp4").exists() and (folder / "meta.json").exists() and folder.name not in used:
-            finish(folder.name, json.loads((folder / "meta.json").read_text()).get("seconds", 0))
-            tried.add(folder.name)
-        else:
-            shutil.rmtree(folder)
-
-    for source in sources:  # videos of your own, with captions beside them
-        if source["kind"] != "folder" or collect.licence_class(source["licence"]) not in USE:
-            continue
-        for file in sorted(Path(source["path"]).expanduser().glob("*.mp4")):
-            video = f"{source['name']}-{file.stem}"
-            if video in used | tried or not file.with_suffix(".vtt").exists():
-                continue
-            tried.add(video)
-            try:
-                seconds = media.probe(file)[2]
-            except (subprocess.CalledProcessError, KeyError, IndexError, ValueError):
-                log(f"  {file} can't be opened as a video")
-                total["problems"] += 1
-                continue
-            if fits(seconds):
-                collect.take_folder(source, raw, only=file.stem)
-                finish(video, seconds)
-
-    for v in _listed(data, sources_file, sources, find, log):
-        if total["video_hours"] >= hours:
-            break
-        if v["id"] in used | tried or not collect.usable(v, USE, CAPTIONS) or not fits(v["seconds"]):
-            continue
+    def take(v: dict) -> None:
         tried.add(v["id"])
         log(f"  downloading {v['title'][:60]}")
         try:
             came = download(v, raw)
-        except Exception as e:  # no internet, or the video was removed: it may work another night
-            log(f"  couldn't download {v['id']}: {str(e)[:200]}")
-            total["problems"] += 1
-            shutil.rmtree(raw / v["id"], ignore_errors=True)
-            continue
+        except Exception as e:  # no internet, or the video was removed
+            _delete(raw, v["id"])
+            failure(v["id"], f"couldn't download {v['id']}: {str(e)[:200]}", for_good=False)
+            return
         if came:
             finish(v["id"], v["seconds"])
         else:
-            never_again(v["id"])  # it came without its captions
-            shutil.rmtree(raw / v["id"], ignore_errors=True)
-    return {k: round(n, 2) for k, n in total.items()}
+            log(f"  {v['id']} came without its captions, so it is left out from now on")
+            never_again(v["id"])
+            _delete(raw, v["id"])
+
+    def all_of_it() -> None:
+        # What a night that was cut short left behind: finish whole downloads, delete half ones.
+        for folder in sorted(p for p in raw.iterdir() if p.is_dir() and _inside(raw, p.name)):
+            whole = (folder / "video.mp4").exists() and folder.name not in used
+            try:
+                seconds = json.loads((folder / "meta.json").read_text()).get("seconds", 0) if whole else 0
+            except (OSError, ValueError, AttributeError):
+                whole = False
+            if whole:
+                tried.add(folder.name)
+                finish(folder.name, seconds)
+            else:
+                _delete(raw, folder.name)
+
+        for source in sources:  # videos of your own, with captions beside them
+            if source["kind"] != "folder" or collect.licence_class(source["licence"]) not in USE:
+                continue
+            for file in sorted(Path(source["path"]).expanduser().glob("*.mp4")):
+                video = f"{source['name']}-{file.stem}"
+                if video in used | tried or not file.with_suffix(".vtt").exists():
+                    continue
+                if not _inside(raw, video):
+                    log(f"  the source name {source['name']!r} can't be used for a folder: leave out / and .. in sources.toml")
+                    total["problems"] += 1
+                    break
+                try:
+                    seconds = media.probe(file)[2]
+                except (subprocess.CalledProcessError, KeyError, IndexError, ValueError):
+                    tried.add(video)
+                    failure(video, f"{file} can't be opened as a video", for_good=True)
+                    continue
+                if fits(video, seconds):
+                    tried.add(video)
+                    collect.take_folder(source, raw, only=file.stem)
+                    finish(video, seconds)
+
+        again = []  # videos that failed before go last, so they can't hold up the others
+        for v in _listed(data, sources_file, sources, find, log):
+            if total["video_hours"] >= hours:
+                return
+            if v["id"] in used | tried or not collect.usable(v, USE, CAPTIONS) or not _inside(raw, v["id"]):
+                continue
+            if v["id"] in failed:
+                tried.add(v["id"])
+                again.append(v)
+            elif fits(v["id"], v["seconds"]):
+                take(v)
+        for v in again:
+            if fits(v["id"], v["seconds"]):
+                take(v)
+
+    try:
+        all_of_it()
+    except _Enough:
+        log(f"  {IN_A_ROW} videos in a row failed, so no more are tried tonight")
+        total["gave_up"] = True
+    return {k: round(n, 2) if isinstance(n, float) else n for k, n in total.items()}
 
 
 def run_separately(data: Path, sources: Path, hours: float, limits, minutes: float, log=print, check_every_s: float = 20) -> dict:
