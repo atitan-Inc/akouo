@@ -1,19 +1,23 @@
 """The prepared clips as one dataset: splitting, counting, crediting and handing to a trainer."""
 import hashlib
-import json
 import os
 from collections import defaultdict
 from pathlib import Path
 
+from .files import read_jsonl
+from .text import normalise
+
 
 def load(manifest: Path) -> list[dict]:
-    return [json.loads(line) for line in manifest.read_text().splitlines() if line.strip()]
+    """Every clip. A line cut short by a crash is left out."""
+    return read_jsonl(manifest)
 
 
 def split_of(clip: dict, test: float = 0.05, val: float = 0.05) -> str:
     """train, val or test. One speaker's clips always land together, so the test is on people the
-    model has never seen. Your own akouo clips are split clip by clip: there, you are the test."""
-    key = clip["id"] if clip["licence"] == "own" else clip["speaker"]
+    model has never seen. Your own akouo clips are split by sentence instead: the model knows you, but
+    a sentence it is tested on is never one it trained on."""
+    key = (normalise(clip.get("text") or "") or clip["id"]) if clip["licence"] == "own" else clip["speaker"]
     x = int(hashlib.sha1(key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
     return "test" if x < test else "val" if x < test + val else "train"
 
@@ -32,7 +36,7 @@ def credits(clips: list[dict]) -> str:
     seen: dict[str, dict] = {}
     for c in clips:
         if c["licence"] != "own":
-            seen.setdefault(c["video"], c)
+            seen.setdefault(c["credit"].get("url") or c["video"], c)
     lines = ["# Videos this data was made from", ""]
     for c in sorted(seen.values(), key=lambda c: (c["licence"], c["credit"].get("channel", ""), c["video"])):
         cr = c["credit"]

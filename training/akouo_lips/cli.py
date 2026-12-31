@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import akouo, collect, dataset, label, mouth
+from . import akouo, collect, dataset, files, grid, label, mouth
 from .prepare import prepare_folder
 from .score import score
 from .segment import Rules
@@ -35,6 +35,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("folder", type=Path)
     s.add_argument("--unchecked", action="store_true", help="also take clips you never corrected")
 
+    s = sub.add_parser("grid", help="add the GRID corpus: 34 people reading short sentences (see the README)")
+    s.add_argument("folder", type=Path, help="the folder with alignments.zip and the speakers' zips")
+    s.add_argument("--speakers", help="only these, e.g. s2,s3 (default: every speaker in the folder)")
+
     s = sub.add_parser("my-score", help="how well akouo reads your lips today, from the clips you corrected")
     s.add_argument("folder", type=Path)
 
@@ -65,7 +69,7 @@ def main(argv: list[str] | None = None) -> None:
                 found += collect.find(src)
             elif src["kind"] == "folder" and a.cmd == "download":
                 print(f"{src['name']}: took {collect.take_folder(src, raw)} videos from {src['path']}")
-        (data / "found.jsonl").write_text("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in found))
+        files.write(data / "found.jsonl", "".join(json.dumps(v, ensure_ascii=False) + "\n" for v in found))
         if a.cmd == "find":
             for v in found:
                 print(f"  {v['use']:8} {v['licence']:20} captions: {v['captions']:9} {v['seconds'] / 60:5.1f} min  {v['title'][:60]}")
@@ -85,11 +89,13 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "my-clips":
         clips = akouo.take(a.folder, data, mouth.model_path(data / "models"), unchecked=a.unchecked)
         have = {c["id"] for c in dataset.load(manifest)} if manifest.exists() else set()
-        with manifest.open("a") as f:
-            for c in clips:
-                if c["id"] not in have:
-                    f.write(json.dumps(c, ensure_ascii=False) + "\n")
+        files.append(manifest, [json.dumps(c, ensure_ascii=False) for c in clips if c["id"] not in have])
         print(f"{len(clips)} of your clips are in the dataset")
+    elif a.cmd == "grid":
+        try:
+            show(grid.take(a.folder, data, a.speakers.split(",") if a.speakers else None))
+        except ValueError as e:
+            p.exit(1, f"{e}\n")
     elif a.cmd == "my-score":
         show(akouo.score(a.folder))
     elif a.cmd == "stats":

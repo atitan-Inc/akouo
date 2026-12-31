@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import label, media, mouth
+from . import dataset, files, label, media, mouth
 from .captions import Cue, parse_vtt, utterances
 from .licences import licence_class
 from .segment import Rules, choose
@@ -85,9 +85,9 @@ def prepare_folder(raw: Path, out: Path, model: Path, rules: Rules = Rules(), mi
     """Prepares every raw/<id>/ that has video.mp4, meta.json and words: captions.vtt, heard.json
     (from the label step), or both. Safe to run again."""
     manifest = out / "manifest.jsonl"
-    done = {json.loads(line)["video"] for line in manifest.open()} if manifest.exists() else set()
+    done = {c["video"] for c in dataset.load(manifest)} if manifest.exists() else set()
     seen = out / "prepared.txt"
-    done |= set(seen.read_text().split()) if seen.exists() else set()
+    done |= set(seen.read_text().splitlines()) if seen.exists() else set()
     total = {"videos": 0, "clips": 0, "hours": 0.0, "dropped": {}}
     for folder in sorted(p for p in raw.iterdir() if p.is_dir()):
         video, subs, info = folder / "video.mp4", folder / "captions.vtt", folder / "meta.json"
@@ -103,11 +103,8 @@ def prepare_folder(raw: Path, out: Path, model: Path, rules: Rules = Rules(), mi
             log(f"{folder.name}: no captions; run the label step first")
             continue
         clips, dropped = prepare_video(video, lines, meta, out, model, rules, heard, min_agreement)
-        with manifest.open("a") as f:
-            for clip in clips:
-                f.write(json.dumps(clip, ensure_ascii=False) + "\n")
-        with seen.open("a") as f:
-            f.write(folder.name + "\n")
+        files.append(manifest, [json.dumps(clip, ensure_ascii=False) for clip in clips])
+        files.append(seen, [folder.name])
         total["videos"] += 1
         total["clips"] += len(clips)
         total["hours"] += sum(c["seconds"] for c in clips) / 3600
