@@ -116,6 +116,26 @@ Words that come from speech alone carry the speech model's mistakes into the tra
 `large-v3` for anything you train on. Each clip's `labels` field says where its words came from:
 `captions`, `captions checked by speech`, or `speech`.
 
+### The quickest way to a first training run: GRID
+
+[GRID](https://zenodo.org/records/3625687) is a set of recordings of 34 people (33 with video), face
+on, each reading 1,000 short commands such as "bin blue at f two now". It is CC BY 4.0, so a paid
+product may use it if it credits the authors. The words and their times are exact, and it downloads
+from any computer.
+
+It teaches mouth shapes, not everyday language: it has only 51 different words, always in the same
+order. A good score on GRID says little about reading real speech.
+
+Download `alignments.zip` and some speakers' zips (about 0.4 GB each) into one folder, then:
+
+```bash
+.venv/bin/akouo-lips grid ~/Downloads/grid                   # every speaker in the folder
+.venv/bin/akouo-lips grid ~/Downloads/grid --speakers s2,s3  # or only these
+```
+
+Take at least one of speakers **13, 26, 27 and 28**. Those are the ones kept for the test, and
+without one of them the model is trained but not scored. It can be stopped and run again.
+
 ### Your own clips
 
 akouo keeps two kinds of clip on your computer, in the `lipreading` folder of its data folder
@@ -136,6 +156,10 @@ akouo keeps two kinds of clip on your computer, in the `lipreading` folder of it
 `my-score` is the number to beat. It counts clips that a model read and whose right words are
 known: practice clips recorded with the score switch on, and dictations you corrected.
 
+In the dataset, your clips are split between training and test by sentence, so the model is never
+tested on a sentence it trained on. It does know your face, though, so its score on your clips is
+always reported apart from its score on people it has never seen.
+
 ## Training: akouo-train
 
 All of this is akouo's own code, in `akouo_models/`. It runs on an Apple chip's graphics, an NVIDIA
@@ -151,9 +175,10 @@ akouo runs.
 
 ### What to expect
 
-- **Fingerspelling:** a laptop can train this one, once Google's recordings are in place.
-- **Lip model, `tiny`:** a laptop can train it, and it shows whether the data and the code work. It
-  will not be good enough to dictate with.
+- **Fingerspelling:** this model is small enough to try on a laptop, once Google's recordings are in
+  place. How long it takes to become useful has not been measured.
+- **Lip model, `tiny`:** small enough to try on a laptop. It shows whether the data and the code
+  work. It will not be good enough to dictate with. Its speed has not been measured either.
 - **Lip model, `base`:** a useful lip model needs this size, rented graphics cards and hundreds of
   hours of clips. The code is the same; use `--size base`.
 
@@ -167,10 +192,20 @@ Put either or both of these in place:
   [Kaggle](https://www.kaggle.com/competitions/asl-fingerspelling/data), which needs a free account,
   into `data/spelling/google/`, so that `data/spelling/google/train.csv` and the folder
   `train_landmarks/` are there. `supplemental_metadata.csv` and `supplemental_landmarks/` are used
-  too if present. The files are very large. The first time, each one is boiled down to a small copy
-  in `data/spelling/ready/`, about 50 times smaller. After that the large `.parquet` files can be
-  deleted; keep the `.csv` files.
-- **akouo signs files** (My signs, Export) in `data/spelling/signs/`. Only the letters are used.
+  too if present. **The files take about 190 GB once unpacked**, so check your disk first. They don't
+  count against the nightly disk limit. The first time, each one is boiled down to a much smaller
+  copy in `data/spelling/ready/`. After that the large `.parquet` files can be deleted; keep the
+  `.csv` files.
+- **akouo signs files** (My signs, Export). Only the letters are used. Add each one under its
+  signer's name, and use the same name again for that person's newer exports:
+
+  ```bash
+  .venv/bin/akouo-train add-signs ~/Downloads/signs.json --name ann
+  ```
+
+Every recording is brought to 25 pictures a second, the rate at which akouo reads hands from the
+camera. Two things had to be assumed, because the files don't say them: that Google's videos were
+made at 30 pictures a second, as its paper says, and that a sign in a signs file took one second.
 
 Each picture holds the shape of the hand, not where it is or how it moves across the screen. So a
 letter made only by moving the hand, such as Z, may be mixed up with the still letter that looks
@@ -186,17 +221,36 @@ like it.
 .venv/bin/akouo-train status                   # what every nightly run did, in plain words
 ```
 
-After training, the new model is scored on people it never trained on, and becomes the best one only
-if it gets less wrong than the best so far. Both are scored on the same recordings each time.
+After training, the new model is scored on recordings it never trained on. There are up to two
+scores, always shown apart:
+
+- **people never seen in training**, the one that counts
+- **your own clips**, where it may know your face but not the sentence
+
+The new model becomes the best one only if it gets less wrong than the best so far, on the same
+recordings. People never seen in training decide that; your own clips decide only when there is
+nobody else to test on, and the status then says so.
+
+The same test recordings both pick the best model and give its score. So over many nights the score
+looks a little better than the model really is.
 
 Everything lands in `runs/` (not committed). Each model has its own folder there:
 
 - `last.pt`: where training carries on from
-- `best.pt`, `best.json` and `best.onnx`: the best model, its score, and the file an app can run
+- `best.pt`, `best.json` and `best.onnx`: the best model, its score, and the file an app can run. The
+  `.onnx` file takes one recording at a time, and says inside what to give it and how to read the
+  answer
+
+A model file damaged by a crash is renamed, never deleted, and training goes on from the best model.
+
+**Experiments with research-only recordings.** `--use open,research` also learns from recordings a
+paid product may not use, such as TED talks. Those models are kept in folders of their own
+(`runs/lips-tiny-research`), their exported files are called `best-research-only.onnx`, and akouo-train
+refuses to use them as the normal model. The nightly run never uses such recordings.
 
 Two things are reported when training starts, so you can see how much data is really used. Clips
 with a word the pronouncing dictionary lacks (many names, and numbers written as digits) are left
-out. And if nobody in the data has landed in the test part yet, the model is trained but not scored,
+out. And if nothing in the data has landed in the test part yet, the model is trained but not scored,
 and nothing becomes the best. About 1 in 20 lip speakers and 1 in 10 signers are kept for the test,
 so this can happen while there are only a few of them.
 
@@ -219,7 +273,8 @@ Each night it:
 4. Scores each one, and keeps the new one only if it is better.
 5. Exports the best, and adds a line to `runs/history.jsonl`.
 
-Read the results with `.venv/bin/akouo-train status`. Its full messages are in `runs/nightly.log`.
+Read the results with `.venv/bin/akouo-train status`. It also says what was left out and why. The full
+messages are in `runs/nightly.log`, and those of the six nights before in `runs/nightly.1.log` and on.
 
 **It stays out of the way.** It is a plain program on your laptop. It never starts Claude or any
 other AI service, so it uses none of your Claude limits. It also:
@@ -227,8 +282,9 @@ other AI service, so it uses none of your Claude limits. It also:
 - runs only between 02:00 and 07:00, and stops at 07:00 whatever it is doing. If the laptop was
   asleep at 02:00 and wakes at 9, it does not run that day
 - does not start on battery, and usually stops within 20 seconds of being unplugged
-- takes in no more video once `data/` and `runs/` hold 50 GB together, and stops if the disk has
-  less than 20 GB free
+- takes in no more video once the files it made (clips, its own downloads and models) reach 50 GB.
+  Recordings you put in place yourself, such as Google's or those in `data/raw`, are not counted
+- stops if the disk has less than 20 GB free
 - runs at low priority, one run at a time
 
 What was learned before a stop is kept, and the next night goes on from there.
@@ -241,6 +297,9 @@ What was learned before a stop is kept, and the next night goes on from there.
   akouo folder somewhere else, such as your home folder.
 - New video comes only from sources with an open licence, and only with captions a person wrote.
   Videos without captions need the `label` step, which the nightly run does not do.
+- A video longer than `new_video_hours` is passed over, and the status says how many were.
+- A video that can't be used gets two more tries on other nights. After three failures in a row it
+  takes no more video that night, because something else is probably wrong.
 - Your own downloads in `data/raw` are left alone. Run `prepare` on them yourself, but not while the
   nightly run is going.
 - To try it in the daytime: `.venv/bin/akouo-train nightly --now`. The other limits still apply.
@@ -264,7 +323,7 @@ Score the words any model reads on the held-out test clips (people it never saw 
 
 ## What has and has not been tested
 
-- akouo-train is tested on made-up data only (`.venv/bin/pytest`, 93 checks). Both models learn a
+- akouo-train is tested on made-up data only (`.venv/bin/pytest`, 116 checks). Both models learn a
   small made-up dataset, on people they did not train on, using a plain processor. Two nightly runs
   in a row carry on from each other and keep the better model. Every limit is tried with made-up
   power, disk and clocks. One nightly data step cuts the test video into clips for real.
@@ -272,10 +331,11 @@ Score the words any model reads on the held-out test clips (people it never saw 
   YouTube at night. No useful model has been trained.
 - The reader for Google's fingerspelling files was written from the dataset's published layout and
   **has not been run on the real files**. The files don't say how wide each video was, so it assumes
-  the size in Google's paper (1944 x 2592).
+  the size in Google's paper (1944 x 2592). Their total size, 190 GB, was not checked either.
 - The Mac schedule **has not been run on a Mac**. A test reads the schedule file back and checks it,
-  nothing more. After the first night, look at `akouo-train status`.
-- Tested for akouo-lips (24 checks): captions, licences, scoring, clip choosing, speech
+  nothing more, and the install script was run with a stand-in for macOS. After the first night, look
+  at `akouo-train status`.
+- Tested for akouo-lips (29 checks): the GRID importer on tiny made-up zips, captions, licences, scoring, clip choosing, speech
   labelling, and the whole path from a video to the trainer's files, on a test video made from one
   photo.
 - Speech labelling was run once with the real Whisper model (the smallest one) on a test clip with
@@ -291,7 +351,8 @@ Score the words any model reads on the held-out test clips (people it never saw 
 
 ## Next steps
 
-1. Run `find`, `download` and `prepare` on a first 10 hours and look at the clips.
+1. Import some GRID speakers and train the `tiny` lip model on them. Then run `find`, `download` and
+   `prepare` on a first 10 hours of real talking and look at the clips.
 2. Record a few minutes of practice clips in akouo, with the score switch on, for a baseline.
 3. Put Google's fingerspelling recordings in place and install the nightly run.
 4. When the fingerspelling model beats what the app does now, let the app load it.
