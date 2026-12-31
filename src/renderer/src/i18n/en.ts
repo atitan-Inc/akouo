@@ -234,6 +234,8 @@ export const en = {
 
   'sign.pill': 'Signing',
   'sign.unsure': 'Not sure',
+  'sign.cameraStopped': 'The camera stopped.',
+  'sign.trackerStopped': 'The hand tracker stopped working.',
   'sign.trackerMissing': 'akouo couldn’t load its hand tracker. Reinstall akouo, or run npm run setup:hands if you built it yourself.'
 }
 

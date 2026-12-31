@@ -61,6 +61,25 @@ describe('SignStream', () => {
   })
 })
 
+describe('SignStream.finish', () => {
+  it('types a taught sign still in motion when signing stops', () => {
+    const s = new SignStream(library())
+    move(shape(1), [0.3, 0.5], [0.6, 0.4], 900).forEach((f) => s.push(f))
+    expect(s.text()).toBe('')
+    expect(s.finish().added?.text).toBe('thank you')
+    expect(s.text()).toBe('thank you')
+    expect(s.usedIds()).toHaveLength(1)
+    expect(s.finish()).toEqual({}) // nothing left, so it is not typed twice
+  })
+
+  it('types nothing, and is not unsure, for an unknown movement still open', () => {
+    const s = new SignStream(library())
+    move(shape(30), [0.3, 0.5], [0.6, 0.4], 900).forEach((f) => s.push(f))
+    expect(s.finish()).toEqual({})
+    expect(s.text()).toBe('')
+  })
+})
+
 describe('smooth', () => {
   const at = (x: number): Point[] => Array.from({ length: 21 }, (): Point => [x, 2 * x, 3 * x])
 

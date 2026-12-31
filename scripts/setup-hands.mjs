@@ -1,6 +1,10 @@
 // Puts the hand tracker's files where the app can load them without the internet:
 // src/renderer/public/mediapipe/ (copied into the built app). Run by `npm install`.
 // A failed download only warns, so installing still works; signing then says how to fix it.
+// With --strict (release builds) a missing file is an error.
+//
+// @mediapipe/tasks-vision is pinned to exactly 0.10.35 in package.json: versions from 1.0.0 on send
+// usage metrics to Google, and nothing may be sent from akouo. Check that before changing it.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,4 +28,16 @@ try {
   }
 } catch (e) {
   console.warn(`Hand tracker not set up (${e.message}). Signing won't work until you run: npm run setup:hands`)
+}
+
+if (process.argv.includes('--strict')) {
+  const needed = [
+    model,
+    ...['vision_wasm_internal', 'vision_wasm_nosimd_internal'].flatMap((name) => [`wasm/${name}.js`, `wasm/${name}.wasm`].map((f) => join(out, f)))
+  ]
+  const missing = needed.filter((file) => !existsSync(file))
+  if (missing.length) {
+    console.error(`Hand tracker files are missing:\n  ${missing.join('\n  ')}`)
+    process.exit(1)
+  }
 }

@@ -105,6 +105,21 @@ export function encode(frames: Frame[]): number[][] {
   })
 }
 
+/** The tracker now and then calls a hand by the wrong side for one picture: give it back its side. */
+function steadySides(frames: Frame[]): Frame[] {
+  const only = (f?: Frame) => (f?.hands.length === 1 ? f.hands[0].side : undefined)
+  return frames.map((frame, i) => {
+    const side = only(frames[i - 1])
+    const flipped = side && side === only(frames[i + 1]) && only(frame) && only(frame) !== side
+    return flipped ? { t: frame.t, hands: [{ ...frame.hands[0], side }] } : frame
+  })
+}
+
+/** A piece the Segmenter cut out, encoded. Teaching and live signing both use this, so they compare. */
+export function encodeSegment(frames: Frame[]): number[][] {
+  return encode(steadySides(frames))
+}
+
 /** How far the wrists moved between two pictures: the larger of the two, in palm sizes. */
 export function travel(a: Frame, b: Frame): number {
   let most = 0

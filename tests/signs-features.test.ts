@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encode, FEATURES, GAP_FILL_MS, handShape, STEPS, travel } from '@shared/signs/features'
+import { encode, encodeSegment, FEATURES, GAP_FILL_MS, handShape, STEPS, travel } from '@shared/signs/features'
 import { hold, jitter, move, place, shape } from './signs/synth'
 import type { Frame } from '@shared/signs/types'
 
@@ -156,5 +156,24 @@ describe('made-up movements', () => {
     expect(shaken).not.toEqual(frames)
     shaken.forEach((f, i) => f.hands[0].points.forEach((p, j) =>
       p.forEach((v, k) => expect(Math.abs(v - frames[i].hands[0].points[j][k])).toBeLessThanOrEqual(0.01))))
+  })
+})
+
+describe('encodeSegment', () => {
+  const segment = hold(shape(3), 400)
+
+  it('encodes a segment like encode does', () => {
+    expect(encodeSegment(segment)).toEqual(encode(segment))
+  })
+
+  it('gives a hand back its side when one picture names it wrongly', () => {
+    const flipped = segment.map((f, i) => (i === 3 ? { t: f.t, hands: [{ ...f.hands[0], side: 'left' as const }] } : f))
+    expect(encode(flipped)).not.toEqual(encode(segment))
+    expect(encodeSegment(flipped)).toEqual(encode(segment))
+  })
+
+  it('leaves a real change of hands alone', () => {
+    const swapped = [...hold(shape(3), 200), ...hold(shape(4), 200, 'left', 240)]
+    expect(encodeSegment(swapped)).toEqual(encode(swapped))
   })
 })

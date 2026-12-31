@@ -1,7 +1,7 @@
 // Reads signing: camera → hand tracker → the shared logic that turns movements into text.
 // The floating pill uses it to type, and teaching uses the same camera so both see hands alike.
 import { Composer } from '@shared/signs/compose'
-import { encode } from '@shared/signs/features'
+import { encodeSegment } from '@shared/signs/features'
 import { match } from '@shared/signs/match'
 import { Segmenter } from '@shared/signs/segment'
 import { smooth } from '@shared/signs/smooth'
@@ -10,16 +10,6 @@ import { HandTracker } from './tracker'
 
 const PICTURES_PER_SECOND = 25
 const SMOOTH_OVER = 3 // pictures
-
-/** The tracker now and then calls a hand by the wrong side for one picture: give it back its side. */
-function steadySides(frames: Frame[]): Frame[] {
-  const only = (f?: Frame) => (f?.hands.length === 1 ? f.hands[0].side : undefined)
-  return frames.map((frame, i) => {
-    const side = only(frames[i - 1])
-    const flipped = side && side === only(frames[i + 1]) && only(frame) && only(frame) !== side
-    return flipped ? { t: frame.t, hands: [{ ...frame.hands[0], side }] } : frame
-  })
-}
 
 /** Turns a stream of hand pictures into text, using the signs that have been taught. */
 export class SignStream {
@@ -33,21 +23,33 @@ export class SignStream {
     const { segment, leaving, handsDown } = this.segmenter.push(frame)
     const result: { added?: Sign; unsure?: true; ended?: true } = {}
     if (segment) {
-      const found = match(this.library, encode(steadySides(segment)))
-      if (found) {
-        this.composer.add(found.sign)
-        this.used.add(found.sign.id)
-        result.added = found.sign
-      } else if (!leaving) {
-        // a movement that is probably just the hands being lowered is not worth "Not sure"
-        result.unsure = true
-      }
+      const added = this.type(segment)
+      if (added) result.added = added
+      // a movement that is probably just the hands being lowered is not worth "Not sure"
+      else if (!leaving) result.unsure = true
     }
     if (handsDown) {
       this.composer.endWord()
       result.ended = true
     }
     return result
+  }
+
+  /** Signing is stopping: types the sign still being made, if it is one that was taught. */
+  finish(): { added?: Sign } {
+    const { segment } = this.segmenter.flush()
+    const added = segment && this.type(segment)
+    this.composer.endWord()
+    return added ? { added } : {}
+  }
+
+  /** Adds the taught sign this movement is, if it is clearly one. */
+  private type(segment: Frame[]): Sign | undefined {
+    const found = match(this.library, encodeSegment(segment))
+    if (!found) return
+    this.composer.add(found.sign)
+    this.used.add(found.sign.id)
+    return found.sign
   }
 
   text(): string {
@@ -59,13 +61,45 @@ export class SignStream {
   }
 }
 
+// What can go wrong with the camera or tracker. The window showing it puts each into words.
 /** The hand tracker's own files could not be loaded. */
 export class TrackerMissing extends Error {}
+/** The camera went away, for example by being unplugged. */
+export class CameraStopped extends Error {}
+/** The hand tracker loaded but could not read a picture. */
+export class TrackerStopped extends Error {}
+
+// Loading the tracker takes a moment, so each window loads it once and keeps it until it closes.
+let loaded: Promise<HandTracker> | null = null
+
+function handTracker(): Promise<HandTracker> {
+  loaded ??= HandTracker.create().then(
+    (tracker) => {
+      window.addEventListener('pagehide', () => tracker.close(), { once: true })
+      return tracker
+    },
+    (e) => {
+      loaded = null // try again next time
+      console.error('[signing] the hand tracker did not load:', e)
+      throw new TrackerMissing('The hand tracker did not load.')
+    }
+  )
+  return loaded
+}
+
+/** A tracker that failed may stay broken, so the next start loads a new one. */
+function dropTracker(tracker: HandTracker): void {
+  loaded = null
+  try {
+    tracker.close()
+  } catch (e) {
+    console.warn('[signing] the failed hand tracker did not close:', e)
+  }
+}
 
 /** Opens the camera and reports the hands in it, about 25 times a second. No pictures are kept. */
 export class SignCamera {
   stream: MediaStream | null = null // the live camera, for the preview
-  private tracker: HandTracker | null = null
   private timer: ReturnType<typeof setInterval> | null = null
   private run = 0 // goes up at every stop, so a start still loading knows to give up
 
@@ -83,27 +117,23 @@ export class SignCamera {
       return stream
     }
     this.stream = stream
+    const fail = (e: Error) => {
+      this.stop()
+      onError?.(e)
+    }
+    // Watched from the start: the camera can be unplugged while the tracker is still loading.
+    const [camera] = stream.getVideoTracks()
+    camera.onended = () => fail(new CameraStopped('The camera stopped.'))
     try {
+      if (camera.readyState === 'ended') throw new CameraStopped('The camera stopped.')
       const video = document.createElement('video')
       video.muted = true
       video.playsInline = true
       video.srcObject = stream
       await video.play()
-      const tracker = await HandTracker.create().catch((e) => {
-        console.error('[signing] the hand tracker did not load:', e)
-        throw new TrackerMissing('The hand tracker did not load.')
-      })
-      if (run !== this.run) {
-        tracker.close()
-        return stream
-      }
-      this.tracker = tracker
+      const tracker = await handTracker()
+      if (run !== this.run) return stream
 
-      const fail = (e: Error) => {
-        this.stop()
-        onError?.(e)
-      }
-      stream.getVideoTracks()[0].onended = () => fail(new Error('The camera stopped.'))
       let recent: Frame[] = []
       this.timer = setInterval(() => {
         if (!video.videoWidth) return // no picture yet
@@ -112,7 +142,8 @@ export class SignCamera {
           onFrame(smooth(recent))
         } catch (e) {
           console.error('[signing] the hand tracker failed:', e)
-          fail(new Error('The hand tracker stopped working.'))
+          dropTracker(tracker)
+          fail(new TrackerStopped('The hand tracker stopped working.'))
         }
       }, 1000 / PICTURES_PER_SECOND)
       return stream
@@ -129,7 +160,5 @@ export class SignCamera {
     this.timer = null
     this.stream?.getTracks().forEach((t) => t.stop()) // turns the camera light off right away
     this.stream = null
-    this.tracker?.close()
-    this.tracker = null
   }
 }

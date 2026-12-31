@@ -5,13 +5,21 @@ import { createRoot } from 'react-dom/client'
 import type { Frame } from '@shared/signs/types'
 import type { StatusEvent } from '@shared/types'
 import { makeT } from './i18n'
+import type { StringKey } from './i18n/en'
 import { Recorder, VideoRecorder, chime } from './recorder'
-import { SignCamera, SignStream, TrackerMissing } from './signs/reader'
+import { CameraStopped, SignCamera, SignStream, TrackerMissing, TrackerStopped } from './signs/reader'
 import './overlay.css'
 
 const BARS = 15
 const UNSURE_MS = 900
 const SHOWN = 24 // letters of signed text that fit in the pill
+
+// The words for what can go wrong while signing. Anything else shows the system's own message.
+const SIGNING_PROBLEMS: [new () => Error, StringKey][] = [
+  [TrackerMissing, 'sign.trackerMissing'],
+  [CameraStopped, 'sign.cameraStopped'],
+  [TrackerStopped, 'sign.trackerStopped']
+]
 
 type Signing = { camera: SignCamera; stream: SignStream; startedAt: number }
 
@@ -54,7 +62,8 @@ function Overlay() {
         const failed = async (e: Error) => {
           if (signing.current !== session) return // stopped or cancelled meanwhile
           endSigning()
-          await api.recorder.fail(e instanceof TrackerMissing ? words.current('sign.trackerMissing') : e.message)
+          const known = SIGNING_PROBLEMS.find(([problem]) => e instanceof problem)
+          await api.recorder.fail(known ? words.current(known[1]) : e.message)
         }
         const read = (frame: Frame) => {
           const result = session.stream.push(frame)
@@ -81,6 +90,7 @@ function Overlay() {
       api.recorder.onStopSigning(async () => {
         const session = signing.current
         endSigning()
+        session?.stream.finish() // the sign still being made counts too
         await api.recorder.submitSigned(
           session?.stream.text() ?? '',
           session ? performance.now() - session.startedAt : 0,

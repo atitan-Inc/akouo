@@ -77,6 +77,12 @@ export class Segmenter {
     return frame.hands.length > 0 ? this.withHands(frame) : this.withoutHands(frame)
   }
 
+  /** Signing is stopping: hands back the sign still being made, if it is long enough to be one. */
+  flush(): Found {
+    const last = Math.max(...this.seen.map((s) => s.t))
+    return this.close(this.open.filter((f) => f.t <= last))
+  }
+
   private withHands(frame: Frame): Found {
     const now = this.look(frame)
     if (this.held !== null) {

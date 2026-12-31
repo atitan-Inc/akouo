@@ -15,6 +15,27 @@ const nothing = (from: number, count: number): Frame[] =>
 const segments = (frames: Frame[]) => run(frames).flatMap((o) => (o.segment ? [o.segment] : []))
 const downs = (frames: Frame[]) => run(frames).filter((o) => o.handsDown).map((o) => o.t)
 
+describe('Segmenter.flush', () => {
+  it('returns nothing when no sign is open', () => {
+    expect(new Segmenter().flush()).toEqual({})
+  })
+
+  it('closes a sign still being made, without the pictures after the hand was lost', () => {
+    const s = new Segmenter()
+    const made = move(shape(1), [0.3, 0.5], [0.6, 0.4], 600)
+    made.forEach((f) => s.push(f))
+    s.push({ t: 640, hands: [] })
+    expect(s.flush()).toEqual({ segment: made })
+    expect(s.flush()).toEqual({})
+  })
+
+  it('drops a sign too short to count', () => {
+    const s = new Segmenter()
+    move(shape(1), [0.3, 0.5], [0.6, 0.4], 120).forEach((f) => s.push(f))
+    expect(s.flush()).toEqual({})
+  })
+})
+
 describe('finding signs', () => {
   it('uses the agreed timings', () => {
     expect([HOLD_MS, GONE_MS, MIN_MS, MAX_MS, STILL, RELEASE, WORD_GAP_MS]).toEqual([400, 150, 200, 6000, 0.08, 0.3, 1000])
