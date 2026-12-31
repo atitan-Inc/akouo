@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
+import type { Frame, Library } from '@shared/signs/types'
 import type {
   AppleModelStatus,
   DictationState,
@@ -56,6 +57,13 @@ const api = {
     edit: (id: string, text: string): Promise<{ entry?: HistoryEntry; terms: string[] }> => ipcRenderer.invoke('history:edit', id, text),
     stats: (): Promise<Stats> => ipcRenderer.invoke('stats:get'),
     onAdded: (cb: (e: HistoryEntry) => void) => on('history:added', cb)
+  },
+  signs: {
+    get: (): Promise<Library> => ipcRenderer.invoke('signs:get'),
+    save: (lib: Library): Promise<void> => ipcRenderer.invoke('signs:save', lib),
+    export: (): Promise<string | null> => ipcRenderer.invoke('signs:export'),
+    import: (): Promise<{ ok: true; library: Library } | { ok: false; message: string }> => ipcRenderer.invoke('signs:import'),
+    saveTrace: (frames: Frame[]): Promise<string> => ipcRenderer.invoke('signs:saveTrace', frames)
   },
   summary: {
     state: (day?: string): Promise<{ day: string; entryCount: number; summary: DailySummary | null; stale: boolean }> =>
@@ -122,6 +130,7 @@ const api = {
     permissions: (): Promise<{ microphone: string; camera: string; accessibility: boolean }> => ipcRenderer.invoke('app:permissions'),
     requestAccessibility: (): Promise<boolean> => ipcRenderer.invoke('app:requestAccessibility'),
     silentShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:silentShortcutOk'),
+    signingShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:signingShortcutOk'),
     buildInfo: (): Promise<{ version: string; official: boolean }> => ipcRenderer.invoke('app:buildInfo'),
     shareInfo: (): Promise<{ official: boolean; installId: string | null }> => ipcRenderer.invoke('share:info'),
     learnStats: (): Promise<{ clips: number; corrected: number }> => ipcRenderer.invoke('learn:stats'),

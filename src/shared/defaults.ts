@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
   silent: { enabled: true, hotkey: 'Control+Shift+Space', cameraId: '', voiceCommand: true, model: 'gpt-6.3-astra', speed: 'balanced', learn: false, share: true, shareSince: 0 },
 
+  signing: { enabled: false, hotkey: 'Control+Alt+S' },
+
   cleanupMode: 'basic',
   ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '' },
   savedKeys: {},
@@ -92,6 +94,7 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
       // The first default (⌥⇧Space) clashed with the ⌥ hold-to-talk key.
       ...(s.silent?.hotkey === 'Alt+Shift+Space' ? { hotkey: DEFAULT_SETTINGS.silent.hotkey } : {})
     },
+    signing: { ...DEFAULT_SETTINGS.signing, ...(s.signing ?? {}) },
     vocabulary: s.vocabulary ?? [],
     replacements: s.replacements ?? []
   }

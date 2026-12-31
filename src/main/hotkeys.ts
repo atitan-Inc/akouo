@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Settings } from '@shared/types'
 import { MODIFIER_KEYS, isModifierChoice } from '@shared/keys'
+import { signingShortcutUsable } from '@shared/signs/library'
 import { uiohook } from './native'
 import { resourcesBin } from './paths'
 import { binDir } from './store'
@@ -15,6 +16,7 @@ export interface HotkeyHandlers {
   onPushCancel: () => void // the hold key turned out to be part of a shortcut
   onHoldTap: () => void // the hold key was pressed and let go on its own, with no other key
   onSilent: () => void
+  onSigning: () => void
 }
 
 let hookStarted = false
@@ -24,6 +26,7 @@ let pushDown = false
 let pushStarted = false
 let pushTimer: NodeJS.Timeout | null = null
 let registeredSilent: string | null = null
+let registeredSigning: string | null = null
 let fnHelper: ChildProcess | null = null
 let usingFn = false
 let lastPushStart = 0
@@ -139,6 +142,8 @@ export function hotkeyStatus(): HotkeyStatus {
 
 let silentOk = true
 export const silentShortcutOk = () => silentOk
+let signingOk = true
+export const signingShortcutOk = () => signingOk
 
 export function onHotkeyStatus(cb: (s: HotkeyStatus) => void): void {
   onStatusChange = cb
@@ -162,6 +167,29 @@ function registerSilent(settings: Settings): boolean {
     })
     if (ok) registeredSilent = settings.silent.hotkey
     else console.warn('[hotkeys] could not register silent shortcut', settings.silent.hotkey)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function unregisterSigning(): void {
+  if (registeredSigning) globalShortcut.unregister(registeredSigning)
+  registeredSigning = null
+}
+
+// Registered after the voice and silent shortcuts, so it can never take their keys.
+function registerSigning(settings: Settings): boolean {
+  unregisterSigning()
+  if (!settings.signing.enabled) return true
+  if (!signingShortcutUsable(settings)) return false
+  try {
+    const ok = globalShortcut.register(settings.signing.hotkey, () => {
+      console.log('[hotkeys] signing shortcut pressed')
+      handlers?.onSigning()
+    })
+    if (ok) registeredSigning = settings.signing.hotkey
+    else console.warn('[hotkeys] could not register signing shortcut', settings.signing.hotkey)
     return ok
   } catch {
     return false
@@ -340,6 +368,7 @@ export function startCapture(kind: CaptureKind, send: (e: CaptureEvent) => void)
   globalShortcut.unregisterAll() // so the current shortcuts can be pressed and recorded
   registeredToggle = null
   registeredSilent = null
+  registeredSigning = null
   capture = { id: ++captureSeq, kind, send, mods: new Set() }
   if (kind === 'holdKey' && process.platform === 'darwin') startFn() // so fn can be picked
   return capture.id
@@ -377,8 +406,10 @@ function scheduleRetry() {
 export function applyHotkeys(settings: Settings, h: HotkeyHandlers): HotkeyStatus {
   handlers = h
   lastSettings = settings
+  unregisterSigning() // free its keys in case voice or silent dictation now uses them
   silentOk = registerSilent(settings)
   const toggleOk = registerToggle(settings)
+  signingOk = registerSigning(settings)
   const pushOk = startPushToTalk(settings)
   const wantPush = settings.recordingMode !== 'toggle' && !!uiohook()
   setStatus({ toggleOk, pushOk, needsAccessibility: wantPush && !keyboardAllowed() })

@@ -16,7 +16,9 @@ import { exportSummary, makeSummary, summaryState } from './summary'
 import { dropQueue, shareInfo, startSharing } from './share'
 import { learnFromEdit, openSamples, practiceStats, sampleStats, savePractice } from './learn'
 import type { ExportFormat } from '@shared/summary'
-import { applyHotkeys, silentShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
+import { parseLibrary } from '@shared/signs/library'
+import { exportSigns, importSigns, loadSigns, saveSigns, saveTrace } from './signs'
+import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
 import {
   dataDir,
@@ -145,7 +147,8 @@ function registerHotkeys(settings: Settings) {
     onPushCancel: () => !dictation.isSilent && dictation.cancel(),
     // During silent dictation, a quick tap of the hold key stops it.
     onHoldTap: () => dictation.isSilent && dictation.stop(),
-    onSilent: () => dictation.toggleSilent()
+    onSilent: () => dictation.toggleSilent(),
+    onSigning: () => console.log('[signing] shortcut pressed, but signing is not wired up yet')
   })
 }
 
@@ -253,6 +256,15 @@ function registerIpc() {
   ipcMain.handle('learn:stats', () => sampleStats())
   ipcMain.handle('share:info', () => shareInfo())
   ipcMain.handle('learn:open', () => openSamples())
+  // Signing: the library of taught signs.
+  ipcMain.handle('signs:get', () => loadSigns())
+  ipcMain.handle('signs:save', (_e, lib: unknown) => saveSigns(parseLibrary(JSON.stringify(lib))))
+  ipcMain.handle('signs:export', () => exportSigns())
+  ipcMain.handle('signs:import', () => importSigns())
+  ipcMain.handle('signs:saveTrace', (_e, frames: unknown) => {
+    if (!Array.isArray(frames) || frames.length > 2000) throw new Error('A recording for testing can hold up to 2000 frames.')
+    return saveTrace(frames)
+  })
   // Practice: sentences to mouth, and the clips kept with their known words.
   ipcMain.handle('practice:state', () => {
     const s = getSettings()
@@ -320,6 +332,7 @@ function registerIpc() {
     dictation.handleVideo(Buffer.from(video), mime, durationMs, cropped, Array.isArray(frames) ? frames.filter((f) => typeof f === 'string') : [])
   )
   ipcMain.handle('app:silentShortcutOk', () => silentShortcutOk())
+  ipcMain.handle('app:signingShortcutOk', () => signingShortcutOk())
   ipcMain.handle('app:buildInfo', () => ({ version: app.getVersion(), official: OFFICIAL }))
   // Account and plan
   ipcMain.handle('account:state', () => accountState())

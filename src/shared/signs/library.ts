@@ -2,6 +2,7 @@
 //
 // Nothing here changes a library it is given: every edit returns a new one. The edits refuse
 // whatever parseLibrary would refuse, so what is saved can always be opened again.
+import type { Settings } from '../types'
 import { FEATURES, STEPS } from './features'
 import type { Example, Library, Sign } from './types'
 
@@ -134,4 +135,20 @@ export function parseLibrary(json: string): Library {
   }
   if (new Set(clean.map((s) => s.id)).size !== clean.length) throw new Error(DAMAGED)
   return { version: 1, signs: clean }
+}
+
+/** A signs file's contents. Feature numbers are rounded to 3 decimals, which keeps the file small. */
+export function serializeLibrary(lib: Library): string {
+  const round = (n: number) => Math.round(n * 1000) / 1000
+  const signs = lib.signs.map((s) => ({
+    ...s,
+    examples: s.examples.map((e) => ({ frames: e.frames.map((row) => row.map(round)) }))
+  }))
+  return JSON.stringify({ ...lib, signs })
+}
+
+/** Whether the signing shortcut can be registered without taking over another of akouo's. */
+export function signingShortcutUsable({ toggleHotkey, silent, signing }: Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'>): boolean {
+  const { enabled, hotkey } = signing
+  return enabled && !!hotkey && hotkey !== toggleHotkey && hotkey !== silent.hotkey
 }
