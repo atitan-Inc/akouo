@@ -6,6 +6,7 @@ import { SILENT_MODELS, silentModel } from '@shared/silentModels'
 import { useT } from '../i18n'
 import { useApp } from '../state'
 import { HoldKeyPicker, ShortcutInput } from '../components/KeyInputs'
+import { CameraSelect } from '../components/CameraSelect'
 import { Icon } from '../components/Icon'
 import { Notice, Row, Select, Toggle } from '../components/ui'
 import { AccountSection, BillingSection } from '../components/Billing'
@@ -300,14 +301,7 @@ function DictationSection() {
 function SilentSection({ go }: { go: (s: SettingsSection) => void }) {
   const t = useT()
   const { settings: s, update, go: goPage } = useApp()
-  const [cams, setCams] = useState<MediaDeviceInfo[]>([])
   const [silentOk, setSilentOk] = useState(true)
-  useEffect(() => {
-    navigator.mediaDevices
-      .enumerateDevices()
-      .then((d) => setCams(d.filter((x) => x.kind === 'videoinput')))
-      .catch(() => {})
-  }, [])
   const setSilent = (patch: Partial<typeof s.silent>) => update({ silent: { ...s.silent, ...patch } })
   const setSilentShortcut = async (hotkey: string) => {
     if (hotkey === s.toggleHotkey) return false
@@ -366,11 +360,7 @@ function SilentSection({ go }: { go: (s: SettingsSection) => void }) {
           </Group>
           <Group title="Camera">
             <Row label={t('silent.camera')}>
-              <Select
-                value={s.silent.cameraId}
-                options={[{ value: '', label: t('silent.cameraDefault') }, ...cams.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` }))]}
-                onChange={(cameraId) => setSilent({ cameraId })}
-              />
+              <CameraSelect />
             </Row>
             <Row label="Try it" hint="Mouth a sentence without sound, then press the shortcut again.">
               <button className="btn ghost small" onClick={() => window.akouo.dictation.toggleSilent()}>

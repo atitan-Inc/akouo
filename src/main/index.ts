@@ -121,7 +121,7 @@ function showMain() {
 const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
-    updateTray(e.state === 'recording')
+    updateTray(e.state === 'recording', e.signing)
   },
   showOverlay: () => {
     if (hideTimer) clearTimeout(hideTimer)
@@ -204,10 +204,10 @@ function trayIcon(recording: boolean) {
   return existsSync(file) ? nativeImage.createFromPath(file).resize({ width: 20, height: 20 }) : nativeImage.createEmpty()
 }
 
-function updateTray(recording = false) {
+function updateTray(recording = false, signing = false) {
   if (!tray) return
   tray.setImage(trayIcon(recording))
-  tray.setToolTip(recording ? 'akouo — listening…' : 'akouo')
+  tray.setToolTip(!recording ? 'akouo' : signing ? 'akouo — signing…' : 'akouo — listening…')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggleFromButton() },

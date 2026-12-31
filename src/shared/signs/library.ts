@@ -11,7 +11,8 @@ export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
 export const MOVING_LETTERS = ['j', 'z'] // made with a movement; every other letter is held still
 export const MAX_SIGNS = 500
 export const MAX_EXAMPLES = 12
-export const TAUGHT_EXAMPLES = 3 // how many times a sign is signed to teach it
+export const TAUGHT_EXAMPLES = 3 // how many times a sign is signed to teach it, at least
+export const MOST_TAUGHT_EXAMPLES = 5 // and at most
 const MAX_TEXT = 200
 
 const NOT_A_SIGNS_FILE = 'This isn’t an akouo signs file.'
@@ -95,6 +96,12 @@ export function renameSign(lib: Library, id: string, text: string): Library {
 /** Notes that a sign was just used. */
 export function touch(lib: Library, id: string, now: number): Library {
   return { ...lib, signs: lib.signs.map((s) => (s.id === id ? { ...s, lastUsedAt: now } : s)) }
+}
+
+/** How many days ago a time was, by the calendar: 0 is today, whatever the hour. */
+export function daysAgo(then: number, now: number): number {
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+  return Math.max(0, Math.round((midnight(now) - midnight(then)) / 86_400_000)) // rounded, as clock changes make uneven days
 }
 
 export function lettersTaught(lib: Library): string[] {
@@ -192,8 +199,14 @@ export function serializeLibrary(lib: Library): string {
   return JSON.stringify({ ...lib, signs })
 }
 
+type Shortcuts = Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'>
+
+/** Whether akouo already uses this shortcut for voice or silent dictation. */
+export function usedForDictation(hotkey: string, { toggleHotkey, silent }: Omit<Shortcuts, 'signing'>): boolean {
+  return hotkey === toggleHotkey || hotkey === silent.hotkey
+}
+
 /** Whether the signing shortcut can be registered without taking over another of akouo's. */
-export function signingShortcutUsable({ toggleHotkey, silent, signing }: Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'>): boolean {
-  const { enabled, hotkey } = signing
-  return enabled && !!hotkey && hotkey !== toggleHotkey && hotkey !== silent.hotkey
+export function signingShortcutUsable({ signing, ...others }: Shortcuts): boolean {
+  return signing.enabled && !!signing.hotkey && !usedForDictation(signing.hotkey, others)
 }

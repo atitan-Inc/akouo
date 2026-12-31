@@ -4,22 +4,27 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ALPHABET,
   MAX_SIGNS,
+  MOST_TAUGHT_EXAMPLES,
   MOVING_LETTERS,
   TAUGHT_EXAMPLES,
+  daysAgo,
   lettersTaught,
   lettersToSetUp,
   removeSign,
   renameSign,
   teachState,
-  upsertSign
+  upsertSign,
+  usedForDictation
 } from '@shared/signs/library'
 import { MIN_EXAMPLES } from '@shared/signs/match'
 import { recognise, toExample } from '@shared/signs/recognise'
 import type { Example, Frame, Library, Sign } from '@shared/signs/types'
-import { useT, type T } from '../i18n'
+import { useT } from '../i18n'
+import type { StringKey } from '../i18n/en'
 import { useApp } from '../state'
-import { CameraStopped, ExampleCapture, SignCamera, TrackerMissing, TrackerStopped } from '../signs/reader'
+import { ExampleCapture, SignCamera, problemKey } from '../signs/reader'
 import { Group, Section } from '../pages/Settings'
+import { CameraSelect } from './CameraSelect'
 import { ShortcutInput } from './KeyInputs'
 import { Notice, Row, Toggle } from './ui'
 
@@ -34,14 +39,6 @@ type Panel =
 /** The message of an error, without the words Electron puts in front of one from the main process. */
 function plain(e: unknown): string {
   return (e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
-}
-
-function cameraProblem(e: unknown, t: T): string {
-  if (e instanceof TrackerMissing) return t('sign.trackerMissing')
-  if (e instanceof CameraStopped) return t('sign.cameraStopped')
-  if (e instanceof TrackerStopped) return t('sign.trackerStopped')
-  console.warn('[signing] the camera did not start:', e)
-  return t('sign.noCamera')
 }
 
 /**
@@ -111,7 +108,7 @@ function SignVideo({ onFrame }: { onFrame: (f: Frame) => void }) {
   const latest = useRef(onFrame)
   latest.current = onFrame
   const [on, setOn] = useState(false)
-  const [problem, setProblem] = useState<unknown>(null)
+  const [problem, setProblem] = useState<StringKey | null>(null)
 
   useEffect(() => {
     const camera = new SignCamera()
@@ -119,7 +116,7 @@ function SignVideo({ onFrame }: { onFrame: (f: Frame) => void }) {
     const failed = (e: unknown) => {
       if (!open) return
       setOn(false)
-      setProblem(e)
+      setProblem(problemKey(e))
     }
     setProblem(null)
     camera
@@ -140,12 +137,12 @@ function SignVideo({ onFrame }: { onFrame: (f: Frame) => void }) {
   return (
     <>
       <video ref={preview} className={`signing-cam ${on ? 'on' : ''}`} autoPlay muted playsInline />
-      {problem !== null && <Notice kind="error">{cameraProblem(problem, t)}</Notice>}
+      {problem && <Notice kind="error">{t(problem)}</Notice>}
     </>
   )
 }
 
-/** Teaches one sign, or teaches it again: sign it 3 times, try it, save it. */
+/** Teaches one sign, or teaches it again: sign it 3 to 5 times, try it, save it. */
 function TeachPanel({
   library,
   editing,
@@ -183,7 +180,7 @@ function TeachPanel({
     if (!cut) return
     if (trying) return setRead(recognise(withThisSign(), cut)?.sign.text ?? '')
     const example = toExample(taught, cut)
-    if (example) setExamples((list) => (list.length < TAUGHT_EXAMPLES ? [...list, example] : list))
+    if (example) setExamples((list) => (list.length < MOST_TAUGHT_EXAMPLES ? [...list, example] : list))
   }
 
   const save = async () => {
@@ -204,9 +201,13 @@ function TeachPanel({
       <div className="signing-count" role="status">
         {trying
           ? read !== null && t('sign.reads', { text: read || t('sign.unsure') })
-          : t('sign.count', { n: examples.length })}
+          : t('sign.count', { n: examples.length, min: TAUGHT_EXAMPLES, max: MOST_TAUGHT_EXAMPLES })}
       </div>
-      {clash && <Notice kind="warn">{t('sign.clash', { text: clash.text })}</Notice>}
+      {clash && (
+        <Notice kind="warn">
+          {clash.kind === 'letter' ? t('sign.clashLetter', { letter: clash.text.toUpperCase() }) : t('sign.clash', { text: clash.text })}
+        </Notice>
+      )}
       <div className="button-row">
         <button className="btn small" onClick={save} disabled={!enough || saving}>
           {t('sign.save')}
@@ -262,6 +263,16 @@ function AlphabetPanel({
     else onDone(saved)
   }
 
+  // Skip and Redo: what the hand is doing now was meant for the letter as it was.
+  const skip = () => {
+    capture.current.restart()
+    next(false)
+  }
+  const redo = () => {
+    capture.current.restart()
+    setExamples([])
+  }
+
   useEffect(() => {
     if (!full) return
     void edit((lib) => upsertSign(lib, { text: letter, kind: 'letter', examples }, Date.now())).then((saved) => {
@@ -278,13 +289,13 @@ function AlphabetPanel({
       <div>{t(MOVING_LETTERS.includes(letter) ? 'sign.moveLetter' : 'sign.holdLetter', { letter: big })}</div>
       <SignVideo onFrame={onFrame} />
       <div className="signing-count" role="status">
-        {t('sign.count', { n: examples.length })}
+        {t('sign.letterCount', { n: examples.length, total: TAUGHT_EXAMPLES })}
       </div>
       <div className="button-row">
-        <button className="btn ghost small" onClick={() => next(false)} disabled={full}>
+        <button className="btn ghost small" onClick={skip} disabled={full}>
           {t('sign.skip')}
         </button>
-        <button className="btn ghost small" onClick={() => setExamples([])} disabled={full}>
+        <button className="btn ghost small" onClick={redo} disabled={full}>
           {t('sign.redo')}
         </button>
         <button className="btn ghost small" onClick={onClose}>
@@ -344,6 +355,9 @@ function SignRow({
   const [draft, setDraft] = useState<string | null>(null) // the new text while renaming
   const name = sign.kind === 'letter' ? t('sign.letterName', { letter: sign.text.toUpperCase() }) : sign.text
   const count = sign.examples.length === 1 ? t('sign.oneExample') : t('sign.examples', { n: sign.examples.length })
+  const days = sign.lastUsedAt === undefined ? null : daysAgo(sign.lastUsedAt, Date.now())
+  const used =
+    days === null ? t('sign.notUsed') : days === 0 ? t('sign.usedToday') : days === 1 ? t('sign.usedYesterday') : t('sign.usedDaysAgo', { n: days })
 
   const rename = async () => {
     if (await onRename(draft ?? '')) setDraft(null)
@@ -378,7 +392,7 @@ function SignRow({
     )
 
   return (
-    <Row label={name} hint={count}>
+    <Row label={name} hint={`${count} · ${used}`}>
       <div className="button-row">
         <button className="btn ghost small" onClick={onTeach}>
           {t('sign.teachAgain')}
@@ -435,13 +449,11 @@ export function SigningSection() {
   }
   const teachAgain = (sign: Sign) => (sign.kind === 'letter' ? teachLetters([sign.text]) : teachSign(sign))
   // A teach panel for a sign that is renamed or deleted would save the old one back, so close it.
-  const closeTeaching = (id: string) => {
-    if (panel?.kind === 'teach' && panel.editing?.id === id) setPanel(null)
-  }
+  const closeTeaching = (id: string) => setPanel((p) => (p?.kind === 'teach' && p.editing?.id === id ? null : p))
 
   const setSigning = (patch: Partial<typeof s.signing>) => update({ signing: { ...s.signing, ...patch } })
   const setShortcut = async (hotkey: string) => {
-    if (hotkey === s.toggleHotkey || hotkey === s.silent.hotkey) return false
+    if (usedForDictation(hotkey, s)) return t('sign.shortcutClash')
     await setSigning({ hotkey })
     const ok = await window.akouo.app.signingShortcutOk()
     setShortcutOk(ok)
@@ -513,9 +525,9 @@ export function SigningSection() {
             <Row label={t('sign.shortcut')} hint={t('sign.shortcutHint')}>
               <ShortcutInput value={s.signing.hotkey} onChange={setShortcut} />
             </Row>
-            {!shortcutOk && <Notice kind="warn">{t('set.shortcutFailed')}</Notice>}
-            <Row label={t('sign.camera')} hint={t('sign.cameraHint')}>
-              {null}
+            {!shortcutOk && <Notice kind="warn">{t(usedForDictation(s.signing.hotkey, s) ? 'sign.shortcutClash' : 'set.shortcutFailed')}</Notice>}
+            <Row label={t('sign.camera')}>
+              <CameraSelect />
             </Row>
           </Group>
 
@@ -572,14 +584,17 @@ export function SigningSection() {
                 key={sign.id}
                 sign={sign}
                 onTeach={() => teachAgain(sign)}
-                onRename={(text) => {
+                onRename={async (text) => {
                   setArea('signs')
                   setDone('')
-                  closeTeaching(sign.id)
-                  return edit((lib) => renameSign(lib, sign.id, text))
+                  const saved = await edit((lib) => renameSign(lib, sign.id, text))
+                  if (saved && text.trim() !== sign.text) closeTeaching(sign.id)
+                  return saved
                 }}
                 onDelete={() => {
-                  if (!confirm(t('sign.deleteConfirm', { text: sign.text }))) return
+                  const question =
+                    sign.kind === 'letter' ? t('sign.deleteLetterConfirm', { letter: sign.text.toUpperCase() }) : t('sign.deleteConfirm', { text: sign.text })
+                  if (!confirm(question)) return
                   setArea('signs')
                   setDone('')
                   closeTeaching(sign.id)

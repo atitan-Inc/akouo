@@ -156,7 +156,8 @@ function normalizeKey(code: string, key: string): string | null {
   return map[code] ?? (key.length === 1 ? key.toUpperCase() : null)
 }
 
-export function ShortcutInput({ value, onChange }: { value: string; onChange: (accel: string) => Promise<boolean> }) {
+// `onChange` answers true if the shortcut works, or else false or the reason to show.
+export function ShortcutInput({ value, onChange }: { value: string; onChange: (accel: string) => Promise<boolean | string> }) {
   const t = useT()
   const [listening, setListeningRaw] = useState(false)
   const [viaWindow, setViaWindow] = useState(false)
@@ -168,7 +169,7 @@ export function ShortcutInput({ value, onChange }: { value: string; onChange: (a
 
   const save = async (accel: string) => {
     const ok = await onChange(accel)
-    setHint(ok ? '' : t('set.shortcutFailed'))
+    setHint(ok === true ? '' : ok || t('set.shortcutFailed'))
   }
   const sys = useSystemCapture('shortcut', {
     onHeld: (mods) => setHeld(shortcutLabel(mods.join('+'), platform)),

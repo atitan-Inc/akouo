@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { upsertSign } from '@shared/signs/library'
 import { smooth } from '@shared/signs/smooth'
 import type { Frame, Library, Point, Sign } from '@shared/signs/types'
-import { ExampleCapture, SignStream } from '../src/renderer/src/signs/reader'
+import { CameraStopped, ExampleCapture, problemKey, SignStream, TrackerMissing, TrackerStopped } from '../src/renderer/src/signs/reader'
 import { toHands } from '../src/renderer/src/signs/tracker'
 import { away, hold, inTurn, jitter, move, place, shape } from './signs/synth'
 
@@ -151,5 +151,44 @@ describe('ExampleCapture', () => {
     const s = new SignStream(upsertSign(empty, { text: 'hello', kind: 'sign', examples }, 1))
     signed(4).forEach((f) => s.push(f))
     expect(s.text()).toBe('hello')
+  })
+  // Skip and Redo in the alphabet setup
+  const up = (seed: number) => move(shape(seed), [0.5, 0.8], [0.5, 0.5], 400)
+  const kept = (seed: number, ms: number) => hold(place(shape(seed), 0.5, 0.5), ms)
+  const afterRestart = (before: Frame[], after: Frame[]) => {
+    const taking = new ExampleCapture()
+    const feed = inTurn(before, after)
+    feed.slice(0, before.length).forEach((f) => taking.push(f, letterE))
+    taking.restart()
+    return feed.slice(before.length).flatMap((f) => taking.push(f, letterE) ?? []).length
+  }
+
+  it('after a restart, a sign already being made does not count, nor does the hold it ends in', () => {
+    expect(afterRestart(up(11), kept(11, 2000))).toBe(0)
+    expect(afterRestart(inTurn(up(11), kept(11, 200)), inTurn(kept(11, 2000), away(400)))).toBe(0)
+  })
+
+  it('after a restart, a hand still held does not count until it changes or leaves', () => {
+    const held = inTurn(up(11), kept(11, 800))
+    expect(afterRestart(held, kept(11, 2000))).toBe(0)
+    expect(afterRestart(held, inTurn(kept(11, 400), kept(12, 800)))).toBe(1)
+    expect(afterRestart(held, inTurn(kept(11, 400), away(400), up(11), kept(11, 800)))).toBe(1)
+  })
+
+  it('after a restart with no hand in view, the next hold counts', () => {
+    expect(afterRestart(away(400), inTurn(up(11), kept(11, 800)))).toBe(1)
+  })
+})
+
+describe('problemKey', () => {
+  it('has words for every problem, including a camera that can’t be opened', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(problemKey(new TrackerMissing())).toBe('sign.trackerMissing')
+    expect(problemKey(new CameraStopped())).toBe('sign.cameraStopped')
+    expect(problemKey(new TrackerStopped())).toBe('sign.trackerStopped')
+    expect(warn).not.toHaveBeenCalled()
+    expect(problemKey(new DOMException('', 'NotAllowedError'))).toBe('sign.noCamera')
+    expect(warn).toHaveBeenCalledOnce() // the real reason is kept in the log
+    warn.mockRestore()
   })
 })

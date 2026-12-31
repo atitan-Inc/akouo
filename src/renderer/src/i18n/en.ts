@@ -238,9 +238,9 @@ export const en = {
   'sign.enable': 'Turn on signing',
   'sign.starting': 'Starting it',
   'sign.shortcut': 'Shortcut',
+  'sign.shortcutClash': 'This shortcut is already used for dictation in akouo. Pick another.',
   'sign.shortcutHint': 'Press once to start signing and again to stop.',
   'sign.camera': 'Camera',
-  'sign.cameraHint': 'Uses the camera chosen in Silent dictation.',
   'sign.alphabet': 'Alphabet',
   'sign.lettersCount': '{n} of 26 letters taught',
   'sign.lettersHint': 'Press a letter to teach it again.',
@@ -258,6 +258,10 @@ export const en = {
   'sign.noSigns': 'No signs yet.',
   'sign.examples': '{n} examples',
   'sign.oneExample': '1 example',
+  'sign.usedToday': 'Used today',
+  'sign.usedYesterday': 'Used yesterday',
+  'sign.usedDaysAgo': 'Used {n} days ago',
+  'sign.notUsed': 'Not used yet',
   'sign.newSign': 'New sign',
   'sign.teach': 'Teach a sign',
   'sign.full': 'You’ve reached the limit of {n} signs. Delete one to teach another.',
@@ -266,9 +270,11 @@ export const en = {
   'sign.renameLabel': 'New text for this sign',
   'sign.delete': 'Delete',
   'sign.deleteConfirm': 'Delete your sign for “{text}”? This cannot be undone.',
+  'sign.deleteLetterConfirm': 'Delete the letter {letter}? This cannot be undone.',
   'sign.whatType': 'What should this sign type?',
   'sign.signIt': 'Sign it, then hold still or lower your hands',
-  'sign.count': '{n} of 3',
+  'sign.count': '{n} of {min} to {max}',
+  'sign.letterCount': '{n} of {total}',
   'sign.removeLast': 'Remove last',
   'sign.tryIt': 'Try it',
   'sign.stopTrying': 'Stop trying',
@@ -276,6 +282,7 @@ export const en = {
   'sign.reads': 'akouo reads: {text}',
   'sign.thisSign': 'this new sign',
   'sign.clash': 'This looks very like your sign for “{text}”. akouo may not tell them apart.',
+  'sign.clashLetter': 'This looks very like the letter {letter}. akouo may not tell them apart.',
   'sign.save': 'Save',
   'sign.cancel': 'Cancel',
   'sign.close': 'Close',
@@ -301,7 +308,7 @@ export const en = {
   'sign.unsure': 'Not sure',
   'sign.cameraStopped': 'The camera stopped.',
   'sign.trackerStopped': 'The hand tracker stopped working.',
-  'sign.trackerMissing': 'akouo couldn’t load its hand tracker. Reinstall akouo, or run npm run setup:hands if you built it yourself.'
+  'sign.trackerMissing': 'akouo couldn’t load its hand tracker. Reinstall akouo.'
 }
 
 export type StringKey = keyof typeof en

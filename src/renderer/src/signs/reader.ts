@@ -5,6 +5,7 @@ import { recognise, toExample, type Cut } from '@shared/signs/recognise'
 import { Segmenter } from '@shared/signs/segment'
 import { smooth } from '@shared/signs/smooth'
 import type { Example, Frame, Library, Sign } from '@shared/signs/types'
+import type { StringKey } from '../i18n/en'
 import { HandTracker } from './tracker'
 
 const PICTURES_PER_SECOND = 25
@@ -63,6 +64,12 @@ export class SignStream {
 /** Cuts a stream of hand pictures into examples for teaching, the same way live signing does. */
 export class ExampleCapture {
   private segmenter = new Segmenter()
+  private ignoring = false // the sign being made began before restart(), so it doesn't count
+
+  /** Starts afresh: a sign being made now is left out, and a hand held still must change or leave first. */
+  restart(): void {
+    this.ignoring = this.segmenter.midSign
+  }
 
   /** The new example of `taught`, if this picture completes one. */
   push(frame: Frame, taught: Pick<Sign, 'kind' | 'text'>): Example | undefined {
@@ -73,6 +80,10 @@ export class ExampleCapture {
   /** The movement or hold this picture completes, if any. Lowering the hands after a hold is not one. */
   cut(frame: Frame): Cut | undefined {
     const { segment, held, leaving } = this.segmenter.push(frame)
+    if (this.ignoring) {
+      this.ignoring = this.segmenter.midSign
+      return undefined
+    }
     return segment && !leaving ? { segment, held } : undefined
   }
 }
@@ -84,6 +95,15 @@ export class TrackerMissing extends Error {}
 export class CameraStopped extends Error {}
 /** The hand tracker loaded but could not read a picture. */
 export class TrackerStopped extends Error {}
+
+/** The words for a problem above, or for a camera that couldn't be opened. */
+export function problemKey(e: unknown): StringKey {
+  if (e instanceof TrackerMissing) return 'sign.trackerMissing'
+  if (e instanceof CameraStopped) return 'sign.cameraStopped'
+  if (e instanceof TrackerStopped) return 'sign.trackerStopped'
+  console.warn('[signing] the camera did not start:', e)
+  return 'sign.noCamera'
+}
 
 // Loading the tracker takes a moment, so each window loads it once and keeps it until it closes.
 let loaded: Promise<HandTracker> | null = null
