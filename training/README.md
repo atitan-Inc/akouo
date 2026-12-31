@@ -1,8 +1,11 @@
-# Training akouo's own lip-reading model
+# Training akouo's own models
 
 Silent dictation today sends your camera clip to GPT-6.3 Astra or Claude. This folder is the start
-of akouo's own open-source lip-reading model: the tool that builds its training data, and the plan
-for training it.
+of akouo's own open-source models. It holds two tools:
+
+- **akouo-lips** builds the lip-reading training data.
+- **akouo-train** trains two models, a lip-reading one and a fingerspelling one, by hand or every
+  night by itself.
 
 ## What is realistic
 
@@ -35,8 +38,8 @@ practice clips. That is a goal to measure against, not a result.
 
 Sign language is a different problem with a different model (hands and body, not lips, and its own
 grammar). The app now has signing to type, with signs you teach it and fingerspelling (see the
-[main README](../README.md)). Training a built-in signing model is a later step, and nothing in this
-folder does it yet.
+[main README](../README.md)). This folder can train a model for fingerspelling, so that spelling
+could work without each user setting up the alphabet. A model for whole signs is a later step.
 
 ## What you may train on
 
@@ -60,14 +63,19 @@ Three things to settle with a lawyer before a model ships:
   (GDPR, Illinois BIPA) may still apply. Publish the list of videos, not the clips, and remove a
   video when its owner asks.
 
-## The tool
+## Setup
 
 ```bash
 cd training
-uv venv -p 3.12 && uv pip install -e ".[dev]" sentencepiece
+uv venv -p 3.12 && uv pip install -e ".[dev,train]" sentencepiece
 ```
 
-It needs `ffmpeg`. On Linux it also needs `apt-get install libegl1 libgles2`.
+Leave out `,train` if you only want to build data on this computer. The training add-on is large.
+
+Both tools need `ffmpeg`. On Linux they also need `apt-get install libegl1 libgles2`. akouo-train
+runs on a Mac or Linux.
+
+## Building lip data: akouo-lips
 
 ```bash
 cp sources.example.toml sources.toml             # say where to look
@@ -128,22 +136,127 @@ akouo keeps two kinds of clip on your computer, in the `lipreading` folder of it
 `my-score` is the number to beat. It counts clips that a model read and whose right words are
 known: practice clips recorded with the score switch on, and dictations you corrected.
 
-### Training
+## Training: akouo-train
 
-The data goes to [Auto-AVSR](https://github.com/mpc001/auto_avsr) (Apache 2.0), the open-source
-trainer behind the 19.1% above:
+All of this is akouo's own code, in `akouo_models/`. It runs on an Apple chip's graphics, an NVIDIA
+card, or a plain processor, whichever it finds.
+
+| Model | Reads | Writes | Learns from |
+| --- | --- | --- | --- |
+| Lip model | mouth close-ups | the sounds being said (39 English sounds) | `data/manifest.jsonl`, made by akouo-lips |
+| Fingerspelling model | one hand's points over time | letters, digits, space and some symbols | Google's recordings, and akouo signs files |
+
+The lip model stops at sounds. Turning sounds into words is a job for a text model, later, when
+akouo runs.
+
+### What to expect
+
+- **Fingerspelling:** a laptop can train this one, once Google's recordings are in place.
+- **Lip model, `tiny`:** a laptop can train it, and it shows whether the data and the code work. It
+  will not be good enough to dictate with.
+- **Lip model, `base`:** a useful lip model needs this size, rented graphics cards and hundreds of
+  hours of clips. The code is the same; use `--size base`.
+
+A new model gets about 100% wrong. That is normal, and it can stay there for the first nights.
+
+### Fingerspelling data
+
+Put either or both of these in place:
+
+- **Google's ASL Fingerspelling recordings** (CC BY 4.0, so credit Google). Download them from
+  [Kaggle](https://www.kaggle.com/competitions/asl-fingerspelling/data), which needs a free account,
+  into `data/spelling/google/`, so that `data/spelling/google/train.csv` and the folder
+  `train_landmarks/` are there. `supplemental_metadata.csv` and `supplemental_landmarks/` are used
+  too if present. The files are very large. The first time, each one is boiled down to a small copy
+  in `data/spelling/ready/`, about 50 times smaller. After that the large `.parquet` files can be
+  deleted; keep the `.csv` files.
+- **akouo signs files** (My signs, Export) in `data/spelling/signs/`. Only the letters are used.
+
+Each picture holds the shape of the hand, not where it is or how it moves across the screen. So a
+letter made only by moving the hand, such as Z, may be mixed up with the still letter that looks
+like it.
+
+### Training by hand
+
+```bash
+.venv/bin/akouo-train lips --minutes 60        # carries on from last time
+.venv/bin/akouo-train spelling --minutes 60
+.venv/bin/akouo-train score lips               # how much the best model gets wrong
+.venv/bin/akouo-train export spelling          # write it as an ONNX file, which an app can run
+.venv/bin/akouo-train status                   # what every nightly run did, in plain words
+```
+
+After training, the new model is scored on people it never trained on, and becomes the best one only
+if it gets less wrong than the best so far. Both are scored on the same recordings each time.
+
+Everything lands in `runs/` (not committed). Each model has its own folder there:
+
+- `last.pt`: where training carries on from
+- `best.pt`, `best.json` and `best.onnx`: the best model, its score, and the file an app can run
+
+Two things are reported when training starts, so you can see how much data is really used. Clips
+with a word the pronouncing dictionary lacks (many names, and numbers written as digits) are left
+out. And if nobody in the data has landed in the test part yet, the model is trained but not scored,
+and nothing becomes the best. About 1 in 20 lip speakers and 1 in 10 signers are kept for the test,
+so this can happen while there are only a few of them.
+
+### Every night by itself
+
+```bash
+cp nightly.example.toml nightly.toml           # the limits; every line is explained in the file
+cp sources.example.toml sources.toml           # where to look for video, if you haven't yet
+scripts/install-nightly-mac.sh                 # start every night at 02:00
+scripts/install-nightly-mac.sh --uninstall     # stop; your data and models stay
+```
+
+Run the install script again after changing `start_hour`. Other settings count from the next night.
+
+Each night it:
+
+1. Checks that it may run.
+2. Takes in up to an hour of new video, cuts it into clips, and deletes its own downloads.
+3. Trains each model that has data for an hour, carrying on from the night before.
+4. Scores each one, and keeps the new one only if it is better.
+5. Exports the best, and adds a line to `runs/history.jsonl`.
+
+Read the results with `.venv/bin/akouo-train status`. Its full messages are in `runs/nightly.log`.
+
+**It stays out of the way.** It is a plain program on your laptop. It never starts Claude or any
+other AI service, so it uses none of your Claude limits. It also:
+
+- runs only between 02:00 and 07:00, and stops at 07:00 whatever it is doing. If the laptop was
+  asleep at 02:00 and wakes at 9, it does not run that day
+- does not start on battery, and usually stops within 20 seconds of being unplugged
+- takes in no more video once `data/` and `runs/` hold 50 GB together, and stops if the disk has
+  less than 20 GB free
+- runs at low priority, one run at a time
+
+What was learned before a stop is kept, and the next night goes on from there.
+
+**Good to know:**
+
+- The Mac must be awake at 02:00. In System Settings, search for "prevent automatic sleeping" and
+  turn it on for when it is plugged in.
+- macOS may block background programs from the Desktop, Documents and Downloads folders. Keep the
+  akouo folder somewhere else, such as your home folder.
+- New video comes only from sources with an open licence, and only with captions a person wrote.
+  Videos without captions need the `label` step, which the nightly run does not do.
+- Your own downloads in `data/raw` are left alone. Run `prepare` on them yourself, but not while the
+  nightly run is going.
+- To try it in the daytime: `.venv/bin/akouo-train nightly --now`. The other limits still apply.
+
+### Using another trainer instead (optional)
+
+`akouo-lips export` still writes the clips in the layout that
+[Auto-AVSR](https://github.com/mpc001/auto_avsr), an open-source trainer, reads. It is useful for
+comparing. None of its code or weights are part of akouo.
 
 ```bash
 git clone https://github.com/mpc001/auto_avsr
 .venv/bin/akouo-lips export out --tokens auto_avsr/spm/unigram
-cd auto_avsr
-python train.py --modality video --root-dir ../out --train-file akouo_train.csv --val-file akouo_val.csv --test-file akouo_test.csv
 ```
 
-This needs rented graphics cards. As a rough guide, a first useful model needs several hundred
-hours of clips and days on several cards; check the trainer's notes before budgeting.
-
-Score any model on the held-out test clips (people it never saw in training):
+Score the words any model reads on the held-out test clips (people it never saw in training):
 
 ```bash
 .venv/bin/akouo-lips score readings.jsonl          # lines of {"id": ..., "text": ...}
@@ -151,7 +264,18 @@ Score any model on the held-out test clips (people it never saw in training):
 
 ## What has and has not been tested
 
-- Tested (`.venv/bin/pytest`, 24 checks): captions, licences, scoring, clip choosing, speech
+- akouo-train is tested on made-up data only (`.venv/bin/pytest`, 93 checks). Both models learn a
+  small made-up dataset, on people they did not train on, using a plain processor. Two nightly runs
+  in a row carry on from each other and keep the better model. Every limit is tried with made-up
+  power, disk and clocks. One nightly data step cuts the test video into clips for real.
+- **Not tested for akouo-train:** real talking video, Apple or NVIDIA graphics, and downloading from
+  YouTube at night. No useful model has been trained.
+- The reader for Google's fingerspelling files was written from the dataset's published layout and
+  **has not been run on the real files**. The files don't say how wide each video was, so it assumes
+  the size in Google's paper (1944 x 2592).
+- The Mac schedule **has not been run on a Mac**. A test reads the schedule file back and checks it,
+  nothing more. After the first night, look at `akouo-train status`.
+- Tested for akouo-lips (24 checks): captions, licences, scoring, clip choosing, speech
   labelling, and the whole path from a video to the trainer's files, on a test video made from one
   photo.
 - Speech labelling was run once with the real Whisper model (the smallest one) on a test clip with
@@ -164,11 +288,12 @@ Score any model on the held-out test clips (people it never saw in training):
 - The practice screen was run in the real app with a stand-in camera: it recorded, saved the clip
   with its sentence, and `my-clips` read it. Scoring a clip with a model was not run (it needs an
   API key).
-- No model has been trained.
 
 ## Next steps
 
 1. Run `find`, `download` and `prepare` on a first 10 hours and look at the clips.
 2. Record a few minutes of practice clips in akouo, with the score switch on, for a baseline.
-3. Train a first model on open data, score it with `score` and `my-score`.
-4. Run it inside akouo with a text model choosing between its readings.
+3. Put Google's fingerspelling recordings in place and install the nightly run.
+4. When the fingerspelling model beats what the app does now, let the app load it.
+5. With hundreds of hours of clips, train the `base` lip model on rented graphics cards, and let a
+   text model turn its sounds into words.
