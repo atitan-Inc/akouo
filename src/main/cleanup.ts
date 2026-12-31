@@ -1,6 +1,6 @@
 import { basicCleanup, buildCleanupPrompt, sanitizeModelOutput } from '@shared/text'
 import { aiProvider } from '@shared/providers'
-import type { Settings } from '@shared/types'
+import type { HistoryEntry, Settings } from '@shared/types'
 import { chat } from './ai'
 
 export interface CleanupResult {
@@ -28,9 +28,10 @@ export function needsAi(settings: Settings, basic: string): boolean {
   return translating || basic.split(/\s+/).length > 3
 }
 
-export async function cleanup(settings: Settings, raw: string, language: string): Promise<CleanupResult> {
+// `signed` text keeps every word (see basicCleanup).
+export async function cleanup(settings: Settings, raw: string, language: string, signed = false): Promise<CleanupResult> {
   if (settings.cleanupMode === 'off') return { text: raw.trim() }
-  const basic = basicCleanup(raw, language, settings.replacements)
+  const basic = basicCleanup(raw, language, settings.replacements, signed)
   if (!needsAi(settings, basic)) return { text: basic }
   const system = cleanupPrompt(settings)
   try {
@@ -42,4 +43,9 @@ export async function cleanup(settings: Settings, raw: string, language: string)
     const name = aiProvider(settings.ai.provider).name
     return { text: basic, note: `${name} cleanup didn't run: ${(e as Error).message} Basic cleanup was used instead.` }
   }
+}
+
+// Cleans a History entry again from what was first said or signed.
+export function recleanup(settings: Settings, entry: Pick<HistoryEntry, 'rawText' | 'language' | 'engine'>): Promise<CleanupResult> {
+  return cleanup(settings, entry.rawText, entry.language, entry.engine === 'sign')
 }

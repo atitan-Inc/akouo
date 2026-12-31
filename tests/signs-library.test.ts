@@ -7,6 +7,7 @@ import {
   MAX_EXAMPLES,
   MAX_SIGNS,
   parseLibrary,
+  SignsFileError,
   removeSign,
   renameSign,
   touch,
@@ -156,6 +157,23 @@ describe('parseLibrary', () => {
     expect(() => parseLibrary(JSON.stringify({ version: 2, signs: [] }))).toThrow(
       'This signs file was made by a newer version of akouo.'
     )
+  })
+
+  it('tells a good file it can’t use from a bad one', () => {
+    const reason = (json: string) => {
+      try {
+        parseLibrary(json)
+      } catch (e) {
+        return (e as SignsFileError).reason
+      }
+    }
+    expect(reason('not json')).toBe('notSigns')
+    expect(reason('{}')).toBe('notSigns')
+    expect(reason(JSON.stringify({ version: 2, signs: 'moved' }))).toBe('newer')
+    expect(reason(file(...Array(MAX_SIGNS + 1).fill(saved)))).toBe('tooMany')
+    expect(reason(file({ ...saved, kind: 'word' }))).toBe('damaged')
+    expect(reason(file(saved, saved))).toBe('damaged')
+    expect(reason(file(saved))).toBeUndefined()
   })
 
   it('keeps only the known fields, with letters in lower case', () => {

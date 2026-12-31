@@ -9,7 +9,7 @@ import type { Settings, StatusEvent } from '@shared/types'
 vi.mock('electron', () => ({}))
 vi.mock('../src/main/store', () => ({ getSettings: vi.fn(), addHistory: vi.fn(), getHistory: () => [], audioDir: () => '/tmp' }))
 vi.mock('../src/main/paste', () => ({ pasteText: vi.fn(async () => true) }))
-vi.mock('../src/main/signs', () => ({ loadSigns: vi.fn(), saveSigns: vi.fn() }))
+vi.mock('../src/main/signs', () => ({ loadSigns: vi.fn(), saveSigns: vi.fn(), signsBlocked: vi.fn(() => '') }))
 vi.mock('../src/main/billing', () => ({ canDictate: vi.fn(() => ({ ok: true })), canSilent: vi.fn(() => ({ ok: true })), recordUsage: vi.fn() }))
 vi.mock('../src/main/hotkeys', () => ({ setCancelKey: vi.fn() }))
 vi.mock('../src/main/transcribe', () => ({ transcribe: vi.fn() }))
@@ -22,7 +22,7 @@ import { canDictate, canSilent, recordUsage } from '../src/main/billing'
 import { Dictation, type DictationHooks } from '../src/main/dictation'
 import { setCancelKey } from '../src/main/hotkeys'
 import { pasteText } from '../src/main/paste'
-import { loadSigns, saveSigns } from '../src/main/signs'
+import { loadSigns, saveSigns, signsBlocked } from '../src/main/signs'
 import { addHistory, getSettings } from '../src/main/store'
 
 const library: Library = { version: 1, signs: [{ id: 's1', text: 'thank you', kind: 'sign', examples: [], createdAt: 1 }] }
@@ -181,12 +181,29 @@ describe('starting and stopping signing', () => {
     expect(d.isSigning).toBe(true)
     expect(hooks.sendToRecorder).not.toHaveBeenCalledWith('recorder:startVideo', expect.anything())
   })
-  it('a camera failure is reported as one, and voice dictation is unmarked after it', async () => {
+  it('says why, and never opens the pill to sign in, while the signs file is blocked', async () => {
+    vi.mocked(signsBlocked).mockReturnValue('Update akouo to use your signs.')
     const d = await signing()
-    d.recorderFailed('in use')
-    expect(lastStatus()).toMatchObject({ state: 'error', message: 'Camera error: in use' })
+    vi.mocked(signsBlocked).mockReturnValue('')
+    expect(lastStatus()).toMatchObject({ state: 'error', signing: true, message: 'Update akouo to use your signs.' })
+    expect(hooks.showOverlay).toHaveBeenCalled()
+    expect(hooks.hideOverlay).toHaveBeenLastCalledWith(6000)
+    expect(hooks.sendToRecorder).not.toHaveBeenCalled()
+    expect(hooks.prepareCamera).not.toHaveBeenCalled()
+    expect(d.isSigning).toBe(false)
+    d.toggleSigning() // the file is fine again
+    await vi.advanceTimersByTimeAsync(0)
+    expect(d.isSigning).toBe(true)
+  })
+  it('a camera failure is shown as the pill worded it, and voice dictation is unmarked after it', async () => {
+    const d = await signing()
+    d.recorderFailed('The camera stopped.')
+    expect(lastStatus()).toMatchObject({ state: 'error', signing: true, message: 'The camera stopped.' })
+    expect(hooks.hideOverlay).toHaveBeenLastCalledWith(6000)
     d.start()
     expect(lastStatus()).toMatchObject({ state: 'recording', signing: false })
+    d.recorderFailed('in use')
+    expect(lastStatus()).toMatchObject({ state: 'error', message: 'Microphone error: in use' })
   })
 })
 
@@ -211,6 +228,11 @@ describe('what was signed', () => {
     expect(recordUsage).not.toHaveBeenCalled()
     expect(canDictate).not.toHaveBeenCalled()
     expect(canSilent).not.toHaveBeenCalled()
+  })
+  it('names spelled like fillers are kept', async () => {
+    const e = await (await stopped()).handleSigned('I am meeting Ben tomorrow', 2000, [])
+    expect(e?.text).toBe('I am meeting Ben tomorrow')
+    expect(pasteText).toHaveBeenCalledWith('I am meeting Ben tomorrow', expect.anything())
   })
   it('notes when the used signs were last used', async () => {
     vi.setSystemTime(12345)

@@ -234,7 +234,7 @@ export const en = {
   'set.shortcutFailed': 'That shortcut is taken by another app. Try a different one.',
 
   'sign.title': 'Signing',
-  'sign.subtitle': 'Type by signing. Teach akouo your own signs for words and phrases, and spell anything else letter by letter. Everything stays on this computer.',
+  'sign.subtitle': 'Type by signing. Teach akouo your own signs for words and phrases, and spell anything else letter by letter. Camera pictures and hand movements never leave this computer. The text is handled like any other dictation.',
   'sign.enable': 'Turn on signing',
   'sign.starting': 'Starting it',
   'sign.shortcut': 'Shortcut',

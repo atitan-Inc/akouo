@@ -84,9 +84,10 @@ export function applyVoiceCommands(text: string): string {
     .replace(/\n[ \t]+/g, '\n')
 }
 
-export function basicCleanup(text: string, language = 'auto', replacements: Replacement[] = []): string {
-  let out = stripNoise(text)
-  out = removeFillers(out, language)
+// `signed` text was signed, not spoken: it holds no fillers or noise, and names such as Ben and Em
+// are spelled the same as fillers, so no words are taken out of it.
+export function basicCleanup(text: string, language = 'auto', replacements: Replacement[] = [], signed = false): string {
+  let out = signed ? tidy(text) : removeFillers(stripNoise(text), language)
   // English "i" on its own is always the pronoun "I" (not done for other languages, e.g. Italian "i").
   if (language === 'en') out = out.replace(/(^|[^\p{L}'’])i(?=$|[^\p{L}]|['’](m|ll|d|ve)\b)/gu, '$1I')
   out = applyVoiceCommands(out)

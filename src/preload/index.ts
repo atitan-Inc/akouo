@@ -59,7 +59,8 @@ const api = {
     onAdded: (cb: (e: HistoryEntry) => void) => on('history:added', cb)
   },
   signs: {
-    get: (): Promise<Library> => ipcRenderer.invoke('signs:get'),
+    // `problem` is something to tell the person about their signs file, in plain words.
+    get: (): Promise<{ library: Library; problem?: string }> => ipcRenderer.invoke('signs:get'),
     // Rejects with a message in plain words if the signs could not be saved.
     save: async (lib: Library): Promise<void> => {
       const result: { ok: true } | { ok: false; message: string } = await ipcRenderer.invoke('signs:save', lib)

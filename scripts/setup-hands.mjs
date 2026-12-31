@@ -4,7 +4,7 @@
 // With --strict (release builds) a missing file is an error.
 //
 // @mediapipe/tasks-vision is pinned to exactly 0.10.35 in package.json: versions from 1.0.0 on send
-// usage metrics to Google, and nothing may be sent from akouo. Check that before changing it.
+// usage metrics to Google, and signing must not send anything. Check that before changing it.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

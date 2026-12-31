@@ -2,8 +2,8 @@
 // numbers only, never pictures or video.
 import { dialog } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { parseLibrary, serializeLibrary } from '@shared/signs/library'
+import { basename, join } from 'node:path'
+import { MAX_SIGNS, SignsFileError, parseLibrary, serializeLibrary } from '@shared/signs/library'
 import type { Frame, Library } from '@shared/signs/types'
 import { dataDir } from './store'
 
@@ -11,6 +11,8 @@ import { dataDir } from './store'
 export const MAX_IMPORT_MB = 150
 const MAX_TRACE_FRAMES = 2000
 const BLOCKED = 'akouo can’t open your signs file, so it hasn’t changed it. Close anything that may be using it and restart akouo.'
+const NEWER = 'Your signs were saved by a newer version of akouo. Update akouo to use them; they have not been changed.'
+const TOO_MANY = `Your signs file holds more than ${MAX_SIGNS} signs, which this version of akouo can’t open. It has not been changed.`
 const NOT_SAVED = 'akouo couldn’t save the signs.'
 
 export type SaveResult = { ok: true } | { ok: false; message: string }
@@ -23,9 +25,10 @@ function writeSigns(file: string, lib: Library): void {
   renameSync(tmp, file) // atomic replace, so a crash never leaves a half-written file
 }
 
-// True while there is a signs file akouo couldn't read or move out of the way. Nothing is
-// written then, so that file can't be lost.
-let blocked = false
+// Why the signs file can't be used, in plain words, while there is one akouo couldn't read, open or
+// move out of the way. Nothing is written then, so that file can't be lost. '' while all is well.
+let blocked = ''
+let keptAside = '' // the message about a file just set aside, until a window has shown it
 let looked = false // whether loadSigns has run yet
 
 // A damaged file is renamed, so the next save doesn't write over it. False if it couldn't be.
@@ -35,6 +38,7 @@ function setAside(file: string): boolean {
   try {
     renameSync(file, free)
     console.warn('[signs] the signs file is damaged; kept it as', free)
+    keptAside = `akouo couldn’t read your signs file, so it kept it as ${basename(free)} and started a new one.`
     return true
   } catch (e) {
     console.warn('[signs] could not set the damaged signs file aside:', e)
@@ -50,23 +54,39 @@ export function loadSigns(): Library {
   try {
     json = readFileSync(file, 'utf8')
   } catch (e) {
-    blocked = (e as NodeJS.ErrnoException).code !== 'ENOENT' // no file yet is fine
+    blocked = (e as NodeJS.ErrnoException).code === 'ENOENT' ? '' : BLOCKED // no file yet is fine
     if (blocked) console.warn('[signs] could not read the signs file:', e)
     return empty
   }
   try {
     const lib = parseLibrary(json)
-    blocked = false
+    blocked = ''
     return lib
-  } catch {
-    blocked = !setAside(file)
+  } catch (e) {
+    const reason = e instanceof SignsFileError ? e.reason : 'damaged'
+    if (reason === 'newer') blocked = NEWER
+    else if (reason === 'tooMany') blocked = TOO_MANY
+    else blocked = setAside(file) ? '' : BLOCKED
     return empty
   }
 }
 
+/** Why the signs can't be used, as of the last loadSigns, or '' if they can. */
+export function signsBlocked(): string {
+  return blocked
+}
+
+/** The signs for a window, with anything the person should be told about their signs file. */
+export function signsForApp(): { library: Library; problem?: string } {
+  const library = loadSigns()
+  const problem = blocked || keptAside
+  if (!blocked) keptAside = '' // said once
+  return problem ? { library, problem } : { library }
+}
+
 export function saveSigns(lib: Library): void {
   if (!looked) loadSigns() // never write over a file akouo hasn't looked at
-  if (blocked) throw new Error(BLOCKED)
+  if (blocked) throw new Error(blocked)
   writeSigns(signsFile(), lib)
 }
 
@@ -82,7 +102,7 @@ export function saveSignsFromApp(payload: unknown): SaveResult {
     saveSigns(library)
   } catch (e) {
     console.warn('[signs] could not save:', e)
-    return { ok: false, message: blocked ? BLOCKED : NOT_SAVED }
+    return { ok: false, message: blocked || NOT_SAVED }
   }
   return { ok: true }
 }
@@ -95,7 +115,7 @@ export async function exportSigns(): Promise<string | null> {
   })
   if (pick.canceled || !pick.filePath) return null
   const library = loadSigns()
-  if (blocked) throw new Error(BLOCKED) // an empty copy could replace a good backup
+  if (blocked) throw new Error(blocked) // an empty copy could replace a good backup
   writeSigns(pick.filePath, library)
   return pick.filePath
 }
@@ -130,7 +150,7 @@ export async function importSigns(): Promise<{ ok: true; library: Library } | { 
     saveSigns(library)
   } catch (e) {
     console.warn('[signs] could not save the imported signs:', e)
-    return { ok: false, message: blocked ? BLOCKED : NOT_SAVED }
+    return { ok: false, message: blocked || NOT_SAVED }
   }
   return { ok: true, library }
 }

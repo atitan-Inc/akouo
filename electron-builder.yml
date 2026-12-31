@@ -33,7 +33,7 @@ mac:
   hardenedRuntime: false
   extendInfo:
     NSMicrophoneUsageDescription: akouo listens only while you dictate, and turns your speech into text on your computer.
-    NSCameraUsageDescription: akouo uses the camera only during silent dictation and signing, to read your lips or your hands. Nothing is recorded unless you choose to keep it.
+    NSCameraUsageDescription: akouo uses the camera for silent dictation and signing, to read your lips or your hands.
     LSUIElement: false
 dmg:
   title: akouo

@@ -50,6 +50,7 @@ function cameraProblem(e: unknown, t: T): string {
  */
 function useSigns() {
   const [library, setLibrary] = useState<Library | null>(null)
+  const [problem, setProblem] = useState('') // about the signs file itself
   const [error, setError] = useState('')
   const queue = useRef<Promise<unknown>>(Promise.resolve())
 
@@ -59,7 +60,12 @@ function useSigns() {
     return done
   }, [])
 
-  const reload = useCallback(async () => setLibrary(await window.akouo.signs.get()), [])
+  // A file that was set aside is reported only once, so what was said about it stays on screen.
+  const reload = useCallback(async () => {
+    const saved = await window.akouo.signs.get()
+    setLibrary(saved.library)
+    if (saved.problem) setProblem(saved.problem)
+  }, [])
   useEffect(() => {
     reload().catch((e) => setError(plain(e)))
   }, [reload])
@@ -69,9 +75,11 @@ function useSigns() {
     inTurn(async () => {
       setError('')
       try {
-        const next = change(await window.akouo.signs.get())
+        const saved = await window.akouo.signs.get()
+        const next = change(saved.library)
         await window.akouo.signs.save(next)
         setLibrary(next)
+        setProblem(saved.problem ?? '') // saving worked, so an earlier problem is over
         return true
       } catch (e) {
         setError(plain(e))
@@ -80,7 +88,7 @@ function useSigns() {
       }
     })
 
-  return { library, setLibrary, error, setError, edit, inTurn }
+  return { library, setLibrary, problem, setProblem, error, setError, edit, inTurn }
 }
 
 /** Whether this is still on screen, so a save that finishes late doesn't close something else. */
@@ -392,7 +400,7 @@ function SignRow({
 export function SigningSection() {
   const t = useT()
   const { settings: s, update } = useApp()
-  const { library, setLibrary, error, setError, edit, inTurn } = useSigns()
+  const { library, setLibrary, problem, setProblem, error, setError, edit, inTurn } = useSigns()
   const [panel, setPanel] = useState<Panel>(null)
   const [shortcutOk, setShortcutOk] = useState(true)
   const [done, setDone] = useState('') // the last thing that worked, such as an export
@@ -465,6 +473,7 @@ export function SigningSection() {
         const result = await window.akouo.signs.import()
         if (result.ok) {
           setLibrary(result.library)
+          setProblem('')
           setDone(t('sign.imported'))
         } else if (result.message) setError(result.message)
       } catch (e) {
@@ -485,6 +494,7 @@ export function SigningSection() {
 
   return (
     <Section title={t('sign.title')} subtitle={t('sign.subtitle')}>
+      {problem && <Notice kind="warn">{problem}</Notice>}
       <Group>
         <Row label={t('sign.enable')}>
           <Toggle

@@ -55,7 +55,7 @@ vi.mock('../src/main/store', () => ({ dataDir: () => fake.dir, binDir: () => fak
 vi.mock('../src/main/native', () => ({ uiohook: () => null }))
 vi.mock('../src/main/paths', () => ({ resourcesBin: () => fake.dir }))
 
-const { exportSigns, importSigns, loadSigns, MAX_IMPORT_MB, saveSigns, saveSignsFromApp, saveTraceFromApp } = await import('../src/main/signs')
+const { exportSigns, importSigns, loadSigns, MAX_IMPORT_MB, saveSigns, saveSignsFromApp, saveTraceFromApp, signsBlocked, signsForApp } = await import('../src/main/signs')
 const { applyHotkeys, signingShortcutOk, silentShortcutOk } = await import('../src/main/hotkeys')
 
 const library = (text: string, fill = 0.123456789): Library => ({
@@ -82,7 +82,7 @@ beforeEach(() => {
   fake.refused.clear()
   fake.unreadable = ''
   fake.unrenamable = ''
-  loadSigns() // finding no file clears anything left over from the test before
+  signsForApp() // finding no file clears anything left over from the test before
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -220,6 +220,48 @@ describe('a signs file that can’t be opened', () => {
     expect(readFileSync(file('signs.broken.json'), 'utf8')).toBe('damaged')
     saveSigns(library('new', 0.5))
     expect(loadSigns()).toEqual(library('new', 0.5))
+  })
+
+  it('is left alone when it is from a newer akouo or holds too many signs', async () => {
+    warnings()
+    const tooMany = JSON.stringify({ version: 1, signs: Array.from({ length: MAX_SIGNS + 1 }, (_, i) => ({ ...empty, id: `${i}` })) })
+    for (const [json, message] of [
+      ['{"version":2,"signs":[],"new":true}', 'Your signs were saved by a newer version of akouo. Update akouo to use them; they have not been changed.'],
+      [tooMany, 'Your signs file holds more than 500 signs, which this version of akouo can’t open. It has not been changed.']
+    ]) {
+      writeFileSync(file('signs.json'), json)
+      expect(signsForApp()).toEqual({ library: empty, problem: message })
+      expect(signsForApp().problem).toBe(message) // for as long as it is so
+      expect(signsBlocked()).toBe(message)
+      expect(() => saveSigns(library('new'))).toThrow(message)
+      expect(saveSignsFromApp(library('new'))).toEqual({ ok: false, message })
+      chooseOther()
+      expect(await importSigns()).toEqual({ ok: false, message })
+      await expect(exportSigns()).rejects.toThrow(message)
+      expect(readFileSync(file('signs.json'), 'utf8')).toBe(json)
+      expect(readdirSync(fake.dir).sort()).toEqual(['other.json', 'signs.json'])
+    }
+    writeFileSync(file('signs.json'), good())
+    expect(signsForApp()).toEqual({ library: library('mine', 0.5) })
+    expect(signsBlocked()).toBe('')
+  })
+
+  it('tells a window why, and says once that a damaged one was set aside', () => {
+    warnings()
+    writeFileSync(file('signs.json'), good())
+    fake.unreadable = file('signs.json')
+    expect(signsForApp()).toEqual({ library: empty, problem: BLOCKED })
+    fake.unreadable = ''
+    expect(signsForApp()).toEqual({ library: library('mine', 0.5) })
+
+    writeFileSync(file('signs.json'), 'damaged')
+    loadSigns() // signing was started first, so no window was there to be told
+    expect(signsBlocked()).toBe('')
+    expect(signsForApp()).toEqual({
+      library: empty,
+      problem: 'akouo couldn’t read your signs file, so it kept it as signs.broken.json and started a new one.'
+    })
+    expect(signsForApp()).toEqual({ library: empty })
   })
 
   it('is looked at before the very first save', async () => {

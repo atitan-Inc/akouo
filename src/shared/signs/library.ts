@@ -19,6 +19,16 @@ const NEWER_VERSION = 'This signs file was made by a newer version of akouo.'
 const DAMAGED = 'This signs file is damaged, so it can’t be opened.'
 const TOO_MANY = `akouo can keep up to ${MAX_SIGNS} signs.`
 
+/** Why a signs file can't be used. 'newer' and 'tooMany' files are fine, but not for this version. */
+export class SignsFileError extends Error {
+  constructor(
+    readonly reason: 'notSigns' | 'newer' | 'tooMany' | 'damaged',
+    message: string
+  ) {
+    super(message)
+  }
+}
+
 /** The text as it is kept: trimmed, and lower case for a letter. */
 function cleanText(text: unknown, kind: Sign['kind']): string {
   const trimmed = typeof text === 'string' ? text.trim() : ''
@@ -149,26 +159,26 @@ function parseSign(value: unknown): Sign {
   return sign
 }
 
-/** Reads a signs file. Throws, with a message to show the person, if anything in it is wrong. */
+/** Reads a signs file. Throws a SignsFileError, with a message to show the person, if anything in it is wrong. */
 export function parseLibrary(json: string): Library {
   let data: unknown
   try {
     data = JSON.parse(json)
   } catch {
-    throw new Error(NOT_A_SIGNS_FILE)
+    throw new SignsFileError('notSigns', NOT_A_SIGNS_FILE)
   }
   const { version, signs } = (data ?? {}) as Record<string, unknown>
-  if (typeof version === 'number' && version > 1) throw new Error(NEWER_VERSION)
-  if (version !== 1 || !Array.isArray(signs)) throw new Error(NOT_A_SIGNS_FILE)
-  if (signs.length > MAX_SIGNS) throw new Error(TOO_MANY)
+  if (typeof version === 'number' && version > 1) throw new SignsFileError('newer', NEWER_VERSION)
+  if (version !== 1 || !Array.isArray(signs)) throw new SignsFileError('notSigns', NOT_A_SIGNS_FILE)
+  if (signs.length > MAX_SIGNS) throw new SignsFileError('tooMany', TOO_MANY)
 
   let clean: Sign[]
   try {
     clean = signs.map(parseSign)
   } catch {
-    throw new Error(DAMAGED) // one message for the whole file, whichever sign is wrong
+    throw new SignsFileError('damaged', DAMAGED) // one message for the whole file, whichever sign is wrong
   }
-  if (new Set(clean.map((s) => s.id)).size !== clean.length) throw new Error(DAMAGED)
+  if (new Set(clean.map((s) => s.id)).size !== clean.length) throw new SignsFileError('damaged', DAMAGED)
   return { version: 1, signs: clean }
 }
 

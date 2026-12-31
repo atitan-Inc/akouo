@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } from '@shared/types'
 import { practicePool, wordsWrong } from '@shared/practice'
 import { lipRead } from './lipread'
-import { cleanup } from './cleanup'
+import { recleanup } from './cleanup'
 import { explainHttpError, joinUrl, testProvider } from './ai'
 import { appleStatus, stopApple } from './apple'
 import { sttProvider, type AiProviderId } from '@shared/providers'
@@ -16,7 +16,7 @@ import { exportSummary, makeSummary, summaryState } from './summary'
 import { dropQueue, shareInfo, startSharing } from './share'
 import { learnFromEdit, openSamples, practiceStats, sampleStats, savePractice } from './learn'
 import type { ExportFormat } from '@shared/summary'
-import { exportSigns, importSigns, loadSigns, saveSignsFromApp, saveTraceFromApp } from './signs'
+import { exportSigns, importSigns, saveSignsFromApp, saveTraceFromApp, signsForApp } from './signs'
 import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
 import {
@@ -257,7 +257,7 @@ function registerIpc() {
   ipcMain.handle('share:info', () => shareInfo())
   ipcMain.handle('learn:open', () => openSamples())
   // Signing: the library of taught signs.
-  ipcMain.handle('signs:get', () => loadSigns())
+  ipcMain.handle('signs:get', () => signsForApp())
   ipcMain.handle('signs:save', (_e, lib: unknown) => saveSignsFromApp(lib))
   ipcMain.handle('signs:export', () => exportSigns())
   ipcMain.handle('signs:import', () => importSigns())
@@ -274,7 +274,7 @@ function registerIpc() {
   ipcMain.handle('history:recleanup', async (_e, id: string) => {
     const entry = getHistory().find((h) => h.id === id)
     if (!entry || !entry.rawText) return entry
-    const { text, note } = await cleanup(getSettings(), entry.rawText, entry.language)
+    const { text, note } = await recleanup(getSettings(), entry)
     return updateHistory(id, { text, note, cleanup: getSettings().cleanupMode })
   })
   ipcMain.handle('stats:get', () => getStats())
