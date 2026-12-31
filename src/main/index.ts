@@ -210,7 +210,7 @@ function updateTray(recording = false) {
   tray.setToolTip(recording ? 'akouo — listening…' : 'akouo')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => (dictation.isSigning ? dictation.toggleSigning() : dictation.toggle()) },
+      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggleFromButton() },
       { type: 'separator' },
       { label: 'Open akouo', click: showMain },
       { label: 'Quit', click: () => app.quit() }
@@ -323,7 +323,7 @@ function registerIpc() {
     if (paused) globalShortcut.unregisterAll()
     else registerHotkeys(getSettings())
   })
-  ipcMain.handle('dictation:toggle', () => dictation.toggle())
+  ipcMain.handle('dictation:toggle', () => dictation.toggleFromButton())
   ipcMain.handle('dictation:toggleSilent', () => dictation.toggleSilent())
   ipcMain.handle('dictation:toggleSigning', () => dictation.toggleSigning())
   ipcMain.handle('recorder:signed', (_e, text: string, durationMs: number, usedIds: string[]) =>

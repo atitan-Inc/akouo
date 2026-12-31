@@ -41,6 +41,7 @@ export interface DictationHooks {
 
 const MIN_DURATION_MS = 350
 const MIN_LEVEL = 0.003 // below this the recording is silence
+const MAX_RECORDING_MS = 10 * 60_000 // voice and signing stop by themselves after this
 
 const FRIENDLY_ERRORS: Record<string, string> = {
   ENGINE_MISSING: 'The akouo speech engine isn’t set up yet. Open akouo → Models to set it up.',
@@ -79,6 +80,12 @@ export class Dictation {
     if (this.isSigning) return
     if (this.state === 'recording') this.stop()
     else if (this.state === 'idle' || this.state === 'done' || this.state === 'error') this.start()
+  }
+
+  // The Start/Stop buttons in akouo and the tray: they stop whatever is recording, signing too.
+  toggleFromButton(): void {
+    if (this.isSigning) this.toggleSigning()
+    else this.toggle()
   }
 
   // Silent dictation: the camera watches your lips instead of the microphone listening.
@@ -128,7 +135,7 @@ export class Dictation {
     // While you talk, load Apple's model so the cleanup is ready the moment you stop.
     if (s.cleanupMode === 'ai' && s.ai.provider === 'apple') appleWarm(cleanupPrompt(s))
     // Never record forever if a key-up is missed.
-    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), 10 * 60_000)
+    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
   }
 
   // Signing to type: the camera watches your hands. Signing has no plan limits.
@@ -156,7 +163,7 @@ export class Dictation {
     this.hooks.sendToRecorder('recorder:startSigning', { cameraId: s.silent.cameraId, library: loadSigns() })
     setCancelKey(true, () => this.cancel())
     this.set('recording')
-    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), 5 * 60_000)
+    this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
   }
 
   // A plan limit was reached: say so on the overlay instead of recording.
@@ -343,8 +350,9 @@ export class Dictation {
 
   // The overlay sends what was recognised here once signing stops.
   async handleSigned(text: string, durationMs: number, usedIds: string[]): Promise<HistoryEntry | null> {
+    // Only taken right after signing stops: not after a cancel, while idle, or twice.
+    if (!this.signing || this.state !== 'transcribing') return null
     const settings = getSettings()
-    this.signing = true
     const signed = text.trim()
     if (!signed) {
       this.set('idle', { message: 'Nothing recognised' })

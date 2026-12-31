@@ -53,6 +53,13 @@ async function signing(): Promise<Dictation> {
   return d
 }
 
+/** A Dictation that has signed and been stopped, waiting for what was recognised. */
+async function stopped(): Promise<Dictation> {
+  const d = await signing()
+  d.toggleSigning()
+  return d
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
@@ -141,12 +148,38 @@ describe('starting and stopping signing', () => {
     expect(lastStatus()).toMatchObject({ state: 'idle', message: 'Cancelled' })
     expect(d.isSigning).toBe(false)
   })
-  it('stops by itself after 5 minutes', async () => {
+  it('stops by itself after 10 minutes, like voice dictation', async () => {
     const d = await signing()
-    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1)
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
     expect(d.isSigning).toBe(true)
     await vi.advanceTimersByTimeAsync(1)
     expect(hooks.sendToRecorder).toHaveBeenLastCalledWith('recorder:stopSigning')
+  })
+  it('a Stop button in akouo or the tray stops signing', async () => {
+    const d = await signing()
+    d.toggleFromButton()
+    expect(hooks.sendToRecorder).toHaveBeenLastCalledWith('recorder:stopSigning')
+    expect(d.current).toBe('transcribing')
+  })
+  it('a Start or Stop button still works voice dictation', () => {
+    const d = makeDictation()
+    d.toggleFromButton()
+    expect(hooks.sendToRecorder).toHaveBeenLastCalledWith('recorder:start', expect.anything())
+    d.toggleFromButton()
+    expect(hooks.sendToRecorder).toHaveBeenLastCalledWith('recorder:stop')
+  })
+  it('silent dictation gives way to signing started while the system was asking about the camera', async () => {
+    const d = makeDictation()
+    let answer: (allowed: boolean) => void = () => {}
+    vi.mocked(hooks.prepareCamera).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    settings.silent = { ...settings.silent, enabled: true }
+    const silent = d.startSilent()
+    d.toggleSigning()
+    await vi.advanceTimersByTimeAsync(0)
+    answer(true)
+    await silent
+    expect(d.isSigning).toBe(true)
+    expect(hooks.sendToRecorder).not.toHaveBeenCalledWith('recorder:startVideo', expect.anything())
   })
   it('a camera failure is reported as one, and voice dictation is unmarked after it', async () => {
     const d = await signing()
@@ -159,7 +192,7 @@ describe('starting and stopping signing', () => {
 
 describe('what was signed', () => {
   it('nothing recognised leaves no trace', async () => {
-    const d = makeDictation()
+    const d = (await stopped())
     expect(await d.handleSigned('   ', 3000, [])).toBeNull()
     expect(pasteText).not.toHaveBeenCalled()
     expect(addHistory).not.toHaveBeenCalled()
@@ -168,7 +201,7 @@ describe('what was signed', () => {
     expect(lastStatus()).toMatchObject({ state: 'idle', message: 'Nothing recognised' })
   })
   it('is pasted and saved without touching plan limits', async () => {
-    const d = makeDictation()
+    const d = (await stopped())
     const e = await d.handleSigned('thank you', 2000, ['s1'])
     expect(e).toMatchObject({ engine: 'sign', rawText: 'thank you', text: 'Thank you', durationMs: 2000, pasted: true })
     expect(pasteText).toHaveBeenCalledOnce()
@@ -181,7 +214,7 @@ describe('what was signed', () => {
   })
   it('notes when the used signs were last used', async () => {
     vi.setSystemTime(12345)
-    await makeDictation().handleSigned('thank you', 2000, ['s1'])
+    await (await stopped()).handleSigned('thank you', 2000, ['s1'])
     expect(vi.mocked(saveSigns).mock.calls[0][0].signs[0].lastUsedAt).toBe(12345)
   })
   it('still finishes when the signs file cannot be written', async () => {
@@ -189,14 +222,14 @@ describe('what was signed', () => {
     vi.mocked(saveSigns).mockImplementationOnce(() => {
       throw new Error('blocked')
     })
-    const e = await makeDictation().handleSigned('thank you', 2000, ['s1'])
+    const e = await (await stopped()).handleSigned('thank you', 2000, ['s1'])
     expect(e?.error).toBeUndefined()
     expect(addHistory).toHaveBeenCalledOnce()
     expect(lastStatus()).toMatchObject({ state: 'done' })
     expect(warn).toHaveBeenCalled()
   })
   it('is not pasted into akouo itself', async () => {
-    const d = makeDictation()
+    const d = (await stopped())
     vi.mocked(hooks.isAppFocused).mockReturnValue(true)
     const e = await d.handleSigned('thank you', 2000, ['s1'])
     expect(pasteText).not.toHaveBeenCalled()
@@ -204,9 +237,45 @@ describe('what was signed', () => {
   })
   it('keeps the text in History if pasting fails', async () => {
     vi.mocked(pasteText).mockRejectedValueOnce(new Error('no keyboard'))
-    const e = await makeDictation().handleSigned('thank you', 2000, [])
+    const e = await (await stopped()).handleSigned('thank you', 2000, [])
     expect(e).toMatchObject({ engine: 'sign', rawText: 'thank you', error: 'no keyboard' })
     expect(addHistory).toHaveBeenCalledWith(e)
     expect(lastStatus()).toMatchObject({ state: 'error', message: 'no keyboard' })
+  })
+
+  /** Nothing typed, saved or changed. */
+  async function ignored(d: Dictation): Promise<void> {
+    const state = d.current
+    const reported = statuses.length
+    expect(await d.handleSigned('thank you', 1000, [])).toBeNull()
+    expect(await d.handleSigned('  ', 1000, [])).toBeNull()
+    expect(pasteText).not.toHaveBeenCalled()
+    expect(addHistory).not.toHaveBeenCalled()
+    expect(statuses).toHaveLength(reported)
+    expect(d.current).toBe(state)
+  }
+
+  it('is ignored after a cancel', async () => {
+    const d = await signing()
+    d.cancel()
+    await ignored(d)
+  })
+  it('is ignored while nothing is going on', async () => {
+    await ignored(makeDictation())
+  })
+  it('is ignored before signing has stopped', async () => {
+    await ignored(await signing())
+  })
+  it('is ignored during a voice recording', async () => {
+    const d = makeDictation()
+    d.start()
+    d.stop()
+    await ignored(d)
+  })
+  it('is taken only once', async () => {
+    const d = await stopped()
+    await d.handleSigned('thank you', 1000, [])
+    expect(await d.handleSigned('thank you', 1000, [])).toBeNull()
+    expect(addHistory).toHaveBeenCalledOnce()
   })
 })
