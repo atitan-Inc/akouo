@@ -1,0 +1,27 @@
+# Settings for the nightly training run. Copy this file to nightly.toml and edit the copy.
+# If you change start_hour, run scripts/install-nightly-mac.sh again.
+
+# When it may run, on a 24-hour clock. It starts at start_hour, and whatever it is doing it stops at
+# finish_hour. If the laptop was asleep at start_hour and wakes later in the day, it does not run.
+start_hour = 2
+finish_hour = 7
+
+# How long to train each model (there are two), in minutes.
+train_minutes = 60
+
+# How many hours of new video to take in each night, and the most time to spend on that.
+# 0 hours means: take in nothing, only train. The videos come from the sources file below.
+new_video_hours = 1
+new_video_minutes = 90
+sources = "sources.toml"
+
+# The most disk space the data and runs folders may hold together before no more video is taken in,
+# and how much of the disk must always stay free. Below that, the run stops.
+max_disk_gb = 50
+min_free_gb = 20
+
+# Whether it may run without being plugged in.
+on_battery = false
+
+# The lip model's size: "tiny" for a laptop, "base" only for a computer with graphics cards.
+lip_size = "tiny"

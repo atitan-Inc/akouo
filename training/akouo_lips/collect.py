@@ -114,10 +114,13 @@ def download(video: dict, raw: Path) -> bool:
     return True
 
 
-def take_folder(source: dict, raw: Path) -> int:
-    """Copies your own videos into raw/ with the licence you gave. <name>.vtt captions beside a video are optional."""
+def take_folder(source: dict, raw: Path, only: str | None = None) -> int:
+    """Copies your own videos into raw/ with the licence you gave. <name>.vtt captions beside a video are optional.
+    With `only`, takes just the video with that name (without .mp4)."""
     n = 0
     for video in sorted(Path(source["path"]).expanduser().glob("*.mp4")):
+        if only is not None and video.stem != only:
+            continue
         subs = video.with_suffix(".vtt")
         vid = f"{source['name']}-{video.stem}"
         folder = raw / vid
