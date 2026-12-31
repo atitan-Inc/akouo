@@ -142,12 +142,13 @@ function registerHotkeys(settings: Settings) {
     onToggle: () => dictation.toggle(),
     // While silent dictation is on, pressing the hold key once stops it.
     onPushStart: () => (dictation.isSilent ? dictation.stop() : dictation.start()),
-    onPushEnd: () => !dictation.isSilent && dictation.stop(),
-    onPushCancel: () => !dictation.isSilent && dictation.cancel(),
+    // While signing, the hold key does nothing (start() already ignores it).
+    onPushEnd: () => !dictation.isSilent && !dictation.isSigning && dictation.stop(),
+    onPushCancel: () => !dictation.isSilent && !dictation.isSigning && dictation.cancel(),
     // During silent dictation, a quick tap of the hold key stops it.
     onHoldTap: () => dictation.isSilent && dictation.stop(),
     onSilent: () => dictation.toggleSilent(),
-    onSigning: () => console.log('[signing] shortcut pressed, but signing is not wired up yet')
+    onSigning: () => dictation.toggleSigning()
   })
 }
 
@@ -209,7 +210,7 @@ function updateTray(recording = false) {
   tray.setToolTip(recording ? 'akouo — listening…' : 'akouo')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggle() },
+      { label: recording ? 'Stop dictation' : 'Start dictation', click: () => (dictation.isSigning ? dictation.toggleSigning() : dictation.toggle()) },
       { type: 'separator' },
       { label: 'Open akouo', click: showMain },
       { label: 'Quit', click: () => app.quit() }
@@ -324,6 +325,10 @@ function registerIpc() {
   })
   ipcMain.handle('dictation:toggle', () => dictation.toggle())
   ipcMain.handle('dictation:toggleSilent', () => dictation.toggleSilent())
+  ipcMain.handle('dictation:toggleSigning', () => dictation.toggleSigning())
+  ipcMain.handle('recorder:signed', (_e, text: string, durationMs: number, usedIds: string[]) =>
+    dictation.handleSigned(String(text), Number(durationMs), Array.isArray(usedIds) ? usedIds.filter((id) => typeof id === 'string') : [])
+  )
   ipcMain.handle('recorder:video', (_e, video: Uint8Array, mime: string, durationMs: number, cropped: boolean, frames: string[] = []) =>
     dictation.handleVideo(Buffer.from(video), mime, durationMs, cropped, Array.isArray(frames) ? frames.filter((f) => typeof f === 'string') : [])
   )

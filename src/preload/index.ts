@@ -91,6 +91,7 @@ const api = {
     toggle: (): Promise<void> => ipcRenderer.invoke('dictation:toggle'),
     pauseHotkeys: (paused: boolean): Promise<void> => ipcRenderer.invoke('hotkeys:pause', paused),
     toggleSilent: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSilent'),
+    toggleSigning: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSigning'),
     // Records the next keys pressed, anywhere: returns an id, or null when only the window can record.
     captureKeys: (kind: 'shortcut' | 'holdKey'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
     stopCapture: (id: number): Promise<void> => ipcRenderer.invoke('hotkeys:stopCapture', id),
@@ -109,6 +110,10 @@ const api = {
     onStopVideo: (cb: () => void) => on('recorder:stopVideo', cb),
     submitVideo: (video: Uint8Array, mime: string, durationMs: number, cropped: boolean, frames: string[] = []): Promise<HistoryEntry | null> =>
       ipcRenderer.invoke('recorder:video', video, mime, durationMs, cropped, frames),
+    onStartSigning: (cb: (o: { cameraId: string; library: Library }) => void) => on('recorder:startSigning', cb),
+    onStopSigning: (cb: () => void) => on('recorder:stopSigning', cb),
+    submitSigned: (text: string, durationMs: number, usedIds: string[]): Promise<HistoryEntry | null> =>
+      ipcRenderer.invoke('recorder:signed', text, durationMs, usedIds),
     submit: (wav: Uint8Array, durationMs: number, level: number): Promise<HistoryEntry | null> =>
       ipcRenderer.invoke('recorder:audio', wav, durationMs, level),
     fail: (message: string): Promise<void> => ipcRenderer.invoke('recorder:error', message)
