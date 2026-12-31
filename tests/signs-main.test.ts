@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '@shared/defaults'
 import { FEATURES, STEPS } from '@shared/signs/features'
+import { MAX_EXAMPLES, MAX_SIGNS } from '@shared/signs/library'
 import type { Library } from '@shared/signs/types'
 import type { Settings } from '@shared/types'
 
@@ -12,8 +13,26 @@ const fake = vi.hoisted(() => ({
   dir: '',
   pick: '', // the file chosen in the open or save window; '' means the window was closed
   keys: new Map<string, () => void>(),
-  refused: new Set<string>() // shortcuts another app is holding
+  refused: new Set<string>(), // shortcuts another app is holding
+  unreadable: '', // a file that can't be read just now
+  unrenamable: '' // a file that can't be renamed just now
 }))
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  const busy = () => Object.assign(new Error('busy'), { code: 'EBUSY' })
+  return {
+    ...fs,
+    readFileSync: (path: string, options: BufferEncoding) => {
+      if (path === fake.unreadable) throw busy()
+      return fs.readFileSync(path, options)
+    },
+    renameSync: (from: string, to: string) => {
+      if (from === fake.unrenamable) throw busy()
+      fs.renameSync(from, to)
+    }
+  }
+})
 
 vi.mock('electron', () => ({
   dialog: {
@@ -36,7 +55,7 @@ vi.mock('../src/main/store', () => ({ dataDir: () => fake.dir, binDir: () => fak
 vi.mock('../src/main/native', () => ({ uiohook: () => null }))
 vi.mock('../src/main/paths', () => ({ resourcesBin: () => fake.dir }))
 
-const { exportSigns, importSigns, loadSigns, saveSigns, saveTrace } = await import('../src/main/signs')
+const { exportSigns, importSigns, loadSigns, MAX_IMPORT_MB, saveSigns, saveSignsFromApp, saveTraceFromApp } = await import('../src/main/signs')
 const { applyHotkeys, signingShortcutOk, silentShortcutOk } = await import('../src/main/hotkeys')
 
 const library = (text: string, fill = 0.123456789): Library => ({
@@ -53,14 +72,22 @@ const library = (text: string, fill = 0.123456789): Library => ({
 })
 const empty: Library = { version: 1, signs: [] }
 const file = (name: string) => join(fake.dir, name)
+const BLOCKED = 'akouo can’t open your signs file, so it hasn’t changed it. Close anything that may be using it and restart akouo.'
+const warnings = () => vi.spyOn(console, 'warn').mockImplementation(() => {})
 
 beforeEach(() => {
   fake.dir = mkdtempSync(join(tmpdir(), 'akouo-signs-'))
   fake.pick = ''
   fake.keys.clear()
   fake.refused.clear()
+  fake.unreadable = ''
+  fake.unrenamable = ''
+  loadSigns() // finding no file clears anything left over from the test before
 })
-afterEach(() => rmSync(fake.dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(fake.dir, { recursive: true, force: true })
+})
 
 describe('the signs file', () => {
   it('is empty before anything is taught', () => {
@@ -75,6 +102,7 @@ describe('the signs file', () => {
   })
 
   it('sets a damaged file aside and never writes over an earlier one', () => {
+    const warn = warnings()
     writeFileSync(file('signs.json'), 'first')
     expect(loadSigns()).toEqual(empty)
     expect(existsSync(file('signs.json'))).toBe(false)
@@ -84,6 +112,7 @@ describe('the signs file', () => {
     const others = readdirSync(fake.dir).filter((f) => f !== 'signs.broken.json')
     expect(others).toHaveLength(1)
     expect(readFileSync(file(others[0]), 'utf8')).toBe('second')
+    expect(warn).toHaveBeenCalledTimes(2)
   })
 
   it('is exported to the chosen file, or not at all', async () => {
@@ -110,23 +139,106 @@ describe('the signs file', () => {
     writeFileSync(fake.pick, '{"version":2,"signs":[]}')
     expect(await importSigns()).toEqual({ ok: false, message: 'This signs file was made by a newer version of akouo.' })
 
-    truncateSync(fake.pick, 50 * 1024 * 1024 + 1)
-    expect(await importSigns()).toEqual({ ok: false, message: 'That file is too big. A signs file can be up to 50 MB.' })
+    truncateSync(fake.pick, 150 * 1024 * 1024 + 1)
+    expect(await importSigns()).toEqual({ ok: false, message: 'That file is too big. A signs file can be up to 150 MB.' })
 
     fake.pick = file('missing.json')
     expect(await importSigns()).toEqual({ ok: false, message: 'akouo couldn’t read that file.' })
     expect(loadSigns()).toEqual(library('old', 0.123))
   })
 
-  it('writes a trace of hand points', () => {
-    const frames = [{ t: 0, hands: [] }]
-    const path = saveTrace(frames)
+  it('can import the fullest library akouo can save', () => {
+    // at most 8 characters for each number, comma included
+    expect(MAX_SIGNS * MAX_EXAMPLES * STEPS * FEATURES * 8).toBeLessThan(MAX_IMPORT_MB * 1024 * 1024)
+  })
+
+  it('saves what a window sends only if it is a good library', () => {
+    expect(saveSignsFromApp(library('hello'))).toEqual({ ok: true })
+    expect(saveSignsFromApp({ version: 1, signs: [{ id: 'x' }] })).toEqual({
+      ok: false,
+      message: 'This signs file is damaged, so it can’t be opened.'
+    })
+    expect(saveSignsFromApp(undefined)).toMatchObject({ ok: false })
+    expect(loadSigns()).toEqual(library('hello', 0.123))
+  })
+
+  it('writes a trace of hand points, if it is a list of up to 2000 frames', () => {
+    const frames = Array.from({ length: 2000 }, (_, t) => ({ t, hands: [] }))
+    const path = saveTraceFromApp(frames)
     expect(path.startsWith(join(fake.dir, 'sign-traces'))).toBe(true)
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(frames)
+    const refused = 'A recording for testing can hold up to 2000 frames.'
+    expect(() => saveTraceFromApp([...frames, frames[0]])).toThrow(refused)
+    expect(() => saveTraceFromApp({ length: 1 })).toThrow(refused)
+    expect(readdirSync(file('sign-traces'))).toHaveLength(1)
+  })
+})
+
+describe('a signs file that can’t be opened', () => {
+  const good = () => JSON.stringify(library('mine', 0.5))
+  const chooseOther = () => {
+    fake.pick = file('other.json')
+    writeFileSync(fake.pick, JSON.stringify(library('other')))
+  }
+  const expectNothingWritten = async () => {
+    expect(() => saveSigns(library('new'))).toThrow(BLOCKED)
+    expect(saveSignsFromApp(library('new'))).toEqual({ ok: false, message: BLOCKED })
+    chooseOther()
+    expect(await importSigns()).toEqual({ ok: false, message: BLOCKED })
+  }
+
+  it('is left in place when it can’t be read, and works again once it can', async () => {
+    const warn = warnings()
+    writeFileSync(file('signs.json'), good())
+    fake.unreadable = file('signs.json')
+    expect(loadSigns()).toEqual(empty)
+    await expectNothingWritten()
+    fake.pick = file('backup.json')
+    await expect(exportSigns()).rejects.toThrow(BLOCKED)
+    expect(existsSync(fake.pick)).toBe(false)
+    expect(existsSync(file('signs.broken.json'))).toBe(false)
+    expect(warn).toHaveBeenCalled()
+
+    fake.unreadable = ''
+    expect(readFileSync(file('signs.json'), 'utf8')).toBe(good())
+    expect(loadSigns()).toEqual(library('mine', 0.5))
+    saveSigns(library('new', 0.5))
+    expect(loadSigns()).toEqual(library('new', 0.5))
+  })
+
+  it('is not written over when a damaged one can’t be renamed', async () => {
+    const warn = warnings()
+    writeFileSync(file('signs.json'), 'damaged')
+    fake.unrenamable = file('signs.json')
+    expect(loadSigns()).toEqual(empty)
+    await expectNothingWritten()
+    expect(readFileSync(file('signs.json'), 'utf8')).toBe('damaged')
+    expect(warn).toHaveBeenCalled()
+
+    fake.unrenamable = ''
+    expect(loadSigns()).toEqual(empty)
+    expect(readFileSync(file('signs.broken.json'), 'utf8')).toBe('damaged')
+    saveSigns(library('new', 0.5))
+    expect(loadSigns()).toEqual(library('new', 0.5))
+  })
+
+  it('is looked at before the very first save', async () => {
+    const warn = warnings()
+    writeFileSync(file('signs.json'), good())
+    fake.unreadable = file('signs.json')
+    vi.resetModules()
+    const fresh = await import('../src/main/signs')
+    expect(() => fresh.saveSigns(library('new'))).toThrow(BLOCKED)
+    fake.unreadable = ''
+    expect(readFileSync(file('signs.json'), 'utf8')).toBe(good())
+    expect(warn).toHaveBeenCalled()
   })
 })
 
 describe('the signing shortcut', () => {
+  // the shortcuts note what they do in the log
+  beforeEach(() => void vi.spyOn(console, 'log').mockImplementation(() => {}))
+
   const pressed: string[] = []
   const handlers = {
     onToggle: () => pressed.push('voice'),
@@ -160,6 +272,7 @@ describe('the signing shortcut', () => {
   })
 
   it('leaves the voice and silent shortcuts alone when it clashes or is refused', () => {
+    const warn = warnings()
     fake.refused.add('Control+Alt+S')
     for (const hotkey of ['Control+Shift+D', 'Control+Shift+L', '', 'Control+Alt+S']) {
       applyHotkeys(settings(hotkey), handlers)
@@ -167,6 +280,8 @@ describe('the signing shortcut', () => {
       expect(signingShortcutOk()).toBe(false)
       expect(silentShortcutOk()).toBe(true)
     }
+    expect(warn).toHaveBeenCalledTimes(1) // only the one the system refused
+    expect(warn).toHaveBeenCalledWith('[hotkeys] could not register signing shortcut', 'Control+Alt+S')
   })
 
   it('gives up its keys when voice or silent dictation takes them over', () => {

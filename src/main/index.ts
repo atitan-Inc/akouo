@@ -16,8 +16,7 @@ import { exportSummary, makeSummary, summaryState } from './summary'
 import { dropQueue, shareInfo, startSharing } from './share'
 import { learnFromEdit, openSamples, practiceStats, sampleStats, savePractice } from './learn'
 import type { ExportFormat } from '@shared/summary'
-import { parseLibrary } from '@shared/signs/library'
-import { exportSigns, importSigns, loadSigns, saveSigns, saveTrace } from './signs'
+import { exportSigns, importSigns, loadSigns, saveSignsFromApp, saveTraceFromApp } from './signs'
 import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
 import {
@@ -258,13 +257,10 @@ function registerIpc() {
   ipcMain.handle('learn:open', () => openSamples())
   // Signing: the library of taught signs.
   ipcMain.handle('signs:get', () => loadSigns())
-  ipcMain.handle('signs:save', (_e, lib: unknown) => saveSigns(parseLibrary(JSON.stringify(lib))))
+  ipcMain.handle('signs:save', (_e, lib: unknown) => saveSignsFromApp(lib))
   ipcMain.handle('signs:export', () => exportSigns())
   ipcMain.handle('signs:import', () => importSigns())
-  ipcMain.handle('signs:saveTrace', (_e, frames: unknown) => {
-    if (!Array.isArray(frames) || frames.length > 2000) throw new Error('A recording for testing can hold up to 2000 frames.')
-    return saveTrace(frames)
-  })
+  ipcMain.handle('signs:saveTrace', (_e, frames: unknown) => saveTraceFromApp(frames))
   // Practice: sentences to mouth, and the clips kept with their known words.
   ipcMain.handle('practice:state', () => {
     const s = getSettings()

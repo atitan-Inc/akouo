@@ -60,7 +60,11 @@ const api = {
   },
   signs: {
     get: (): Promise<Library> => ipcRenderer.invoke('signs:get'),
-    save: (lib: Library): Promise<void> => ipcRenderer.invoke('signs:save', lib),
+    // Rejects with a message in plain words if the signs could not be saved.
+    save: async (lib: Library): Promise<void> => {
+      const result: { ok: true } | { ok: false; message: string } = await ipcRenderer.invoke('signs:save', lib)
+      if (!result.ok) throw new Error(result.message)
+    },
     export: (): Promise<string | null> => ipcRenderer.invoke('signs:export'),
     import: (): Promise<{ ok: true; library: Library } | { ok: false; message: string }> => ipcRenderer.invoke('signs:import'),
     saveTrace: (frames: Frame[]): Promise<string> => ipcRenderer.invoke('signs:saveTrace', frames)

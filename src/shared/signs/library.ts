@@ -7,7 +7,7 @@ import { FEATURES, STEPS } from './features'
 import type { Example, Library, Sign } from './types'
 
 export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
-export const MAX_SIGNS = 2000
+export const MAX_SIGNS = 500
 export const MAX_EXAMPLES = 12
 const MAX_TEXT = 200
 
