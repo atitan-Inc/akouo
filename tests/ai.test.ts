@@ -47,7 +47,7 @@ describe('AI services', () => {
   it('uses the local server address and chosen model for open-source models', async () => {
     const fetchMock = vi.fn(async () => ok({ choices: [{ message: { content: 'ok' } }] }))
     vi.stubGlobal('fetch', fetchMock)
-    const s = withDefaults({ ai: { provider: 'local', models: { local: 'llama3.2' }, baseUrls: { local: 'http://localhost:1234/v1' }, customPrompt: '' } })
+    const s = withDefaults({ ai: { provider: 'local', models: { local: 'llama3.2' }, baseUrls: { local: 'http://localhost:1234/v1' }, customPrompt: '', auto: { on: false, scope: 'device', pins: {}, excluded: [] } } })
     await chat(s, 'local', 'edit', 'hi')
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://localhost:1234/v1/chat/completions')

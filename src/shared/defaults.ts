@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   signing: { enabled: false, hotkey: 'Control+Alt+S' },
 
   cleanupMode: 'basic',
-  ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '' },
+  ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '', auto: { on: false, scope: 'device', pins: {}, excluded: [] } },
   savedKeys: {},
 
   webhook: { enabled: false, url: '' },
@@ -84,7 +84,17 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
     ...DEFAULT_SETTINGS,
     ...(rest as Partial<Settings>),
     transcription,
-    ai: { ...ai, models: { ...ai.models }, baseUrls: { ...ai.baseUrls } },
+    ai: {
+      ...ai,
+      models: { ...ai.models },
+      baseUrls: { ...ai.baseUrls },
+      auto: {
+        ...DEFAULT_SETTINGS.ai.auto,
+        ...(s.ai?.auto ?? {}),
+        pins: { ...(s.ai?.auto?.pins ?? {}) },
+        excluded: [...(s.ai?.auto?.excluded ?? [])]
+      }
+    },
     savedKeys: {},
     webhook: { ...DEFAULT_SETTINGS.webhook, ...(s.webhook ?? {}) },
     mcp: { ...DEFAULT_SETTINGS.mcp, ...(s.mcp ?? {}) },

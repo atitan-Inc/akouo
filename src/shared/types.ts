@@ -62,6 +62,13 @@ export interface Settings {
     models: Partial<Record<AiProviderId, string>> // chosen model per service
     baseUrls: Partial<Record<AiProviderId, string>> // server address for local and custom servers
     customPrompt: string
+    // Auto mode: the best model for each language spoken (see shared/auto.ts).
+    auto: {
+      on: boolean
+      scope: 'device' | 'any' // only models on this computer, or any connected service
+      pins: Record<string, { provider: AiProviderId; model: string }> // the person's choice, by language code
+      excluded: AiProviderId[] // services Auto may not choose
+    }
   }
 
   // Which services have a saved API key (filled in by the main process; keys themselves never reach the UI).
@@ -101,6 +108,7 @@ export interface HistoryEntry {
   model: string
   cleanup: CleanupMode
   pasted: boolean
+  cleanupBy?: { provider: AiProviderId; model: string } // which AI cleaned the text
   audioPath?: string
   error?: string
   note?: string // e.g. why AI cleanup was skipped
