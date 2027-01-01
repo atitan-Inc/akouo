@@ -128,6 +128,7 @@ export function buildCleanupPrompt(opts: {
   vocabulary: string[]
   outputLanguage: string // 'same' or code
   language?: string // code of the language spoken, if known
+  translated?: boolean // the speech engine already translated the words into `language`
 }): string {
   const base = opts.customPrompt?.trim() || DEFAULT_CLEANUP_PROMPT
   const parts = [base]
@@ -138,7 +139,7 @@ export function buildCleanupPrompt(opts: {
     parts.push('\nWrite in whatever language the speaker used; never translate.')
   }
   // Translated text follows the rules of the language it ends up in.
-  const rules = languageRules(translating ? opts.outputLanguage : (opts.language ?? ''))
+  const rules = translating ? languageRules(opts.outputLanguage, true) : languageRules(opts.language ?? '', opts.translated)
   if (rules) {
     parts.push(`\n${rules}`)
   }

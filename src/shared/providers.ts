@@ -223,7 +223,7 @@ export const AI_PROVIDERS: AiProvider[] = [
     id: 'cohere',
     name: 'Cohere',
     maker: 'Cohere',
-    blurb: 'Cohere’s Command models, strong in Arabic and French, with your own Cohere API key.',
+    blurb: 'Cohere’s Command models with your own Cohere API key.',
     api: 'openai',
     baseUrl: 'https://api.cohere.ai/compatibility/v1',
     editableUrl: false,

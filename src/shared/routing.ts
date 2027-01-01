@@ -58,40 +58,44 @@ export function routeFor(language: string): Candidate[] {
 
 // Extra writing rules for the cleanup instructions, by language.
 const MIXED = 'Unless asked to translate, keep words the speaker mixed in from another language as spoken, in their usual script.'
-const RIGHT_TO_LEFT = 'Use right-to-left punctuation. Keep dialect words;'
-const NO_SPACES = 'Put no spaces between words. Keep the speaker’s level of politeness.'
+const DIALECT = 'Keep dialect words; do not'
+const POLITENESS = 'Keep the speaker’s level of politeness.'
 
 const RULES: Record<string, string> = {
-  ar: `${RIGHT_TO_LEFT} do not turn them into formal Arabic.`,
+  ar: `Arabic: punctuate with ، ؛ ؟ ${DIALECT} turn them into formal Arabic.`,
   bn: 'Write Bengali in Bengali script, ending sentences with “।”.',
   de: 'German: capitalise nouns and join compound words.',
   en: 'English: when Nigerian Pidgin or another Pidgin is spoken, keep its phrasing; do not make it standard English.',
-  es: 'Spanish: open questions with “¿” and exclamations with “¡”.',
-  fa: `${RIGHT_TO_LEFT} do not make Persian more formal.`,
-  fr: 'French: put a non-breaking space before : ; ? and !',
+  es: 'Spanish: begin questions with “¿” and exclamations with “¡”.',
+  fa: `Persian: punctuate with ، ؛ ؟ ${DIALECT} make Persian more formal.`,
+  fr: 'French: as in France, put a non-breaking space before : ; ? and !; in Canadian French, only before the colon.',
   ha: 'Hausa: use the hooked letters ɓ, ɗ and ƙ where the word has them.',
-  he: `${RIGHT_TO_LEFT} do not make Hebrew more formal.`,
+  he: `Hebrew: use ordinary punctuation (, ; ?), never Arabic marks. ${DIALECT} make Hebrew more formal.`,
   hi: 'Write Hindi in Devanagari, ending sentences with “।”.',
   id: 'Indonesian: keep everyday forms; do not make them formal.',
-  ja: `Japanese: ${NO_SPACES}`,
+  ja: `Japanese: put no spaces between Japanese words. ${POLITENESS}`,
   mr: 'Write Marathi in Devanagari.',
   pt: 'Portuguese: keep the speaker’s Brazilian or European spelling and forms.',
   ru: 'Russian: use «» for quotation marks.',
   sw: 'Swahili: keep everyday and borrowed words; do not make them formal.',
   te: 'Write Telugu in Telugu script.',
   tr: 'Turkish: keep dotted İ i and dotless I ı distinct.',
-  ur: `${RIGHT_TO_LEFT} do not make Urdu more formal.`,
+  ur: `Urdu: use ، and ؟, and end sentences with the full stop ۔ ${DIALECT} make Urdu more formal.`,
   vi: 'Vietnamese: check every tone mark.',
-  zh: `Chinese: ${NO_SPACES} Use full-width punctuation.`
+  zh: `Chinese: put no spaces between Chinese words. ${POLITENESS} Use full-width punctuation.`
 }
 
-export const LANGUAGE_RULES: Record<string, string> = Object.fromEntries(
-  Object.entries(RULES).map(([code, rule]) => [code, `${rule} ${MIXED}`])
-)
+const withMixed = (rules: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(rules).map(([code, rule]) => [code, `${rule} ${MIXED}`]))
+
+export const LANGUAGE_RULES: Record<string, string> = withMixed(RULES)
+
+// Used instead when the text was translated into the language, so the rules about speech don't apply.
+const TRANSLATED_RULES = withMixed({ en: 'English: keep the speaker’s tone and level of formality.' })
 
 // The rules for a language code. Empty when no language is known ("auto", blank or a made-up code).
-export function languageRules(language: string): string {
+export function languageRules(language: string, translated = false): string {
   const code = language.split('-')[0].toLowerCase()
   if (code === 'auto' || !SPOKEN_LANGUAGES.some((l) => l.code === code)) return ''
-  return LANGUAGE_RULES[code] ?? MIXED
+  return (translated ? TRANSLATED_RULES[code] : undefined) ?? LANGUAGE_RULES[code] ?? MIXED
 }

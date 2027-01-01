@@ -17,12 +17,13 @@ export interface CleanupResult {
 // off   = exactly what was said
 // basic = offline rules (fillers, spacing, capitals, dictionary, "new line")
 // ai    = basic rules, then the AI service picked in Connections, or the one Auto picks for the language
-export function cleanupPrompt(settings: Settings, language = settings.spokenLanguage): string {
+export function cleanupPrompt(settings: Settings, language = settings.spokenLanguage, translated = false): string {
   return buildCleanupPrompt({
     customPrompt: settings.ai.customPrompt,
     vocabulary: settings.vocabulary,
     outputLanguage: settings.outputLanguage,
-    language
+    language,
+    translated
   })
 }
 
@@ -40,11 +41,12 @@ export async function cleanup(settings: Settings, raw: string, language: string,
   const basic = basicCleanup(raw, language, settings.replacements, signed)
   if (!needsAi(settings, basic)) return { text: basic }
   // Speech the engine already translated reaches the AI as English. Signed text is never translated.
-  const written = settings.translateToEnglish && !signed ? 'en' : language
+  const translated = settings.translateToEnglish && !signed
+  const written = translated ? 'en' : language
   const attempts = chooseAttempts(settings, written, currentAvailable())
   if (!attempts.length) return { text: basic, note: 'No model on this computer was available, so the basic cleanup was used.' }
 
-  const system = cleanupPrompt(settings, written)
+  const system = cleanupPrompt(settings, written, translated)
   let note = ''
   let reread = false
   for (const { provider, model, auto } of attempts) {

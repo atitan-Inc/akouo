@@ -131,11 +131,17 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
       }
       throw new AiError(explainHttpError(p.name, res.status, text), res.status)
     }
+    // Half a sentence is worse than none: a cut-off reply counts as a failed attempt.
+    const cutOff = () => new AiError(`${p.name}’s reply was cut off.`)
     if (api === 'anthropic') {
-      const data = (await res.json()) as { content?: { type: string; text?: string }[] }
+      const data = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string }
+      if (data.stop_reason === 'max_tokens') throw cutOff()
       return (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
     }
-    const data = (await res.json()) as { choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[] }
+    const data = (await res.json()) as {
+      choices?: { finish_reason?: string; message?: { content?: string | { type?: string; text?: string }[] } }[]
+    }
+    if (data.choices?.[0]?.finish_reason === 'length') throw cutOff()
     const content = data.choices?.[0]?.message?.content
     return Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : (content ?? '')
   }

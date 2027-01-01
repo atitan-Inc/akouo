@@ -69,6 +69,12 @@ describe('AI prompt', () => {
     expect(p).toContain(languageRules('de'))
     expect(p).not.toContain(languageRules('fr'))
   })
+  it('keeps Pidgin only when English is spoken and nothing is translated', () => {
+    const base = { vocabulary: [], language: 'en' }
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'same' })).toContain('Pidgin')
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'en' })).not.toContain('Pidgin')
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'same', translated: true })).not.toContain('Pidgin')
+  })
   it('still adds the rules after the person’s own instructions', () => {
     const p = buildCleanupPrompt({ customPrompt: 'Mine.', vocabulary: [], outputLanguage: 'same', language: 'es' })
     expect(p).toContain(languageRules('es'))

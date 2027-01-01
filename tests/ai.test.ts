@@ -79,6 +79,32 @@ describe('AI services', () => {
   })
 })
 
+describe('replies that were cut off', () => {
+  it('counts a reply that hit the length limit as a failure', async () => {
+    keys.openai = 'o'
+    keys.anthropic = 'a'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url.includes('anthropic')
+        ? ok({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'Half a' }] })
+        : ok({ choices: [{ finish_reason: 'length', message: { content: 'Half a' } }] })
+    ))
+    await expect(chat(settings, 'openai', 's', 'u')).rejects.toThrow('cut off')
+    await expect(chat(settings, 'anthropic', 's', 'u')).rejects.toThrow('cut off')
+  })
+
+  it('accepts a reply that finished', async () => {
+    keys.openai = 'o'
+    keys.anthropic = 'a'
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url.includes('anthropic')
+        ? ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Whole.' }] })
+        : ok({ choices: [{ finish_reason: 'stop', message: { content: 'Whole.' } }] })
+    ))
+    expect(await chat(settings, 'openai', 's', 'u')).toBe('Whole.')
+    expect(await chat(settings, 'anthropic', 's', 'u')).toBe('Whole.')
+  })
+})
+
 describe('model settings the newest models refuse', () => {
   it('never sends temperature to Claude or ChatGPT', async () => {
     keys.anthropic = 'a'

@@ -147,6 +147,7 @@ describe('who cleans a dictation', () => {
     await cleanup(settings({}, {}, { translateToEnglish: true }), said, 'fr')
     expect(vi.mocked(chat).mock.lastCall?.[1]).toBe('anthropic')
     expect(vi.mocked(chat).mock.lastCall?.[2]).toContain('English:')
+    expect(vi.mocked(chat).mock.lastCall?.[2]).not.toContain('Pidgin')
     expect(vi.mocked(chat).mock.lastCall?.[2]).not.toContain('French:')
   })
 

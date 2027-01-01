@@ -106,6 +106,34 @@ describe('language rules', () => {
     for (const code of ['auto', '', 'xx', 'constructor']) expect(languageRules(code)).toBe('')
   })
 
+  it('names the punctuation marks of each right-to-left language', () => {
+    for (const mark of ['،', '؛', '؟']) {
+      expect(languageRules('ar')).toContain(mark)
+      expect(languageRules('fa')).toContain(mark)
+    }
+    for (const mark of ['،', '؟', '۔']) expect(languageRules('ur')).toContain(mark)
+    expect(languageRules('he')).toContain('(, ; ?)')
+    for (const mark of ['،', '؛', '؟']) expect(languageRules('he')).not.toContain(mark)
+    for (const code of ['ar', 'fa', 'ur', 'he']) expect(languageRules(code)).toMatch(/Keep dialect words/)
+  })
+
+  it('leaves spaces in mixed-in phrases in Japanese and Chinese', () => {
+    expect(languageRules('ja')).toContain('no spaces between Japanese words')
+    expect(languageRules('zh')).toContain('no spaces between Chinese words')
+  })
+
+  it('says how Spanish and French punctuate', () => {
+    expect(languageRules('es')).toContain('begin questions with “¿” and exclamations with “¡”')
+    expect(languageRules('fr')).toContain('in Canadian French, only before the colon')
+  })
+
+  it('does not ask for Pidgin when the text is translated into English', () => {
+    expect(languageRules('en', true)).not.toMatch(/Pidgin/)
+    expect(languageRules('en', true)).not.toBe('')
+    expect(languageRules('en', true).length).toBeLessThan(400)
+    expect(languageRules('de', true)).toBe(languageRules('de'))
+  })
+
   it('asks every language to keep mixed-in words', () => {
     for (const code of ['hi', 'bn', 'sv']) expect(languageRules(code)).toMatch(/mixed in/)
   })
