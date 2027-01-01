@@ -124,6 +124,15 @@ Restart your Mac once and open akouo again. If nothing asks for a password, you 
 
 Put this in the release notes, so the people using akouo know to expect the same questions.
 
+## Automatic updates on the Mac
+
+A Mac only lets an app replace itself with an update when the app is signed with a Developer ID.
+So akouo's automatic updates on the Mac start working once the five secrets above are added: from
+then on, each tagged release is signed, and the app installs the next one by itself. Builds made
+before that only say that a new version is out and open the download page. **The first signed
+release has to be installed by hand** (download the disk image and drag akouo to Applications, as
+usual); every release after it arrives by itself.
+
 ## Later
 
 The certificate lasts about five years. Apps already signed keep working after it expires, but new

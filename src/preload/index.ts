@@ -3,6 +3,7 @@ import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
 import type { Frame, Library } from '@shared/signs/types'
+import type { RestartAnswer, UpdateStatus } from '@shared/updates'
 import type {
   AppleModelStatus,
   DictationState,
@@ -41,6 +42,15 @@ const api = {
   mcp: {
     status: (): Promise<McpStatus> => ipcRenderer.invoke('mcp:status'),
     resetToken: (): Promise<McpStatus> => ipcRenderer.invoke('mcp:resetToken')
+  },
+  updates: {
+    state: (): Promise<UpdateStatus> => ipcRenderer.invoke('updates:state'),
+    // "Check now". Resolves when the check is over, with where things are then.
+    check: (): Promise<UpdateStatus> => ipcRenderer.invoke('updates:check'),
+    download: (): Promise<UpdateStatus> => ipcRenderer.invoke('updates:download'),
+    // Refused ({ ok: false, reason: 'busy' }) while a dictation is being recorded or processed.
+    restart: (): Promise<RestartAnswer> => ipcRenderer.invoke('updates:restart'),
+    onChange: (cb: (s: UpdateStatus) => void) => on('updates:changed', cb)
   },
   settings: {
     get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),

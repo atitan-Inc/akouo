@@ -423,6 +423,9 @@ select {
 .terms-notice p { margin: 0; flex: 1 1 360px; }
 .terms-notice strong { color: var(--text); }
 .terms-notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Updates: the notice when one is ready, and Settings → System → Updates */
+.update-busy { color: var(--text); font-weight: 600; }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 /* Practice for silent dictation */
 .practice { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
 .practice-stage { display: flex; align-items: center; gap: 18px; }

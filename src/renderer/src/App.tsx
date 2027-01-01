@@ -11,6 +11,7 @@ import { SettingsPage, openSettingsAt } from './pages/Settings'
 import { TERMS_VERSION, TRAINING_URL } from '@shared/terms'
 import { Icon } from './components/Icon'
 import { AkouoMark } from './components/AkouoMark'
+import { UpdateNotice } from './components/Updates'
 
 const NAV: { id: Page; icon: Parameters<typeof Icon>[0]['name'] }[] = [
   { id: 'home', icon: 'home' },
@@ -72,6 +73,7 @@ export function App() {
             <StatusBadge />
           </aside>
           <main className="content">
+            <UpdateNotice />
             <TermsNotice onSettings={() => { openSettingsAt('privacy'); setPage('settings') }} />
             {page === 'home' && <Home />}
             {page === 'history' && <History />}

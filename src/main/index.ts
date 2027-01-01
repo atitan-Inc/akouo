@@ -37,6 +37,9 @@ import { modelPath, engineBinary } from './transcribe'
 import { engineVersion } from './transcribe/engine'
 import { OFFICIAL, accountState, canSilent, checkout, onAccountChange, openPortal, recordUsage, refreshPlan, signInStart, signInVerify, signOut, startPlanChecks } from './billing'
 import { mcpStatus, resetMcpToken, restartMcp, startMcp, stopMcp } from './mcp'
+import { applyUpdateSetting, checkNow, downloadNow, restartToUpdate, startUpdates, updateStatus } from './updates'
+import { systemOnline } from './online'
+import { say } from './say'
 
 // Lets the floating pill find your face, so silent dictation records a close-up of your mouth.
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
@@ -124,7 +127,7 @@ function showMain() {
 const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
-    updateTray(e.state === 'recording', e.signing)
+    updateTray(e.state === 'recording', !!e.signing)
   },
   showOverlay: () => {
     if (hideTimer) clearTimeout(hideTimer)
@@ -207,18 +210,33 @@ function trayIcon(recording: boolean) {
   return existsSync(file) ? nativeImage.createFromPath(file).resize({ width: 20, height: 20 }) : nativeImage.createEmpty()
 }
 
-function updateTray(recording = false, signing = false) {
+// What the tray last showed, so it can be drawn again when an update becomes ready.
+let trayRecording = false
+let traySigning = false
+
+function updateTray(recording = trayRecording, signing = traySigning) {
+  trayRecording = recording
+  traySigning = signing
   if (!tray) return
+  const updateReady = updateStatus().state.kind === 'ready'
   tray.setImage(trayIcon(recording))
   tray.setToolTip(!recording ? 'akouo' : signing ? 'akouo — signing…' : 'akouo — listening…')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggleFromButton() },
       { type: 'separator' },
+      // Only there when an update is downloaded and waiting.
+      ...(updateReady ? [{ label: say(getSettings().uiLanguage, 'updates.tray'), click: restartFromTray }] : []),
       { label: 'Open akouo', click: showMain },
       { label: 'Quit', click: () => app.quit() }
     ])
   )
+}
+
+// "Update ready: restart akouo" in the tray. There is no window to answer in, so a refusal is a small dialog.
+function restartFromTray() {
+  const answer = restartToUpdate()
+  if (!answer.ok && answer.reason === 'busy') void dialog.showMessageBox({ type: 'info', message: say(getSettings().uiLanguage, 'updates.busy') })
 }
 
 // ---------- IPC ----------
@@ -235,6 +253,9 @@ function registerIpc() {
     if ('ai' in patch) forgetFailures()
     if ('ai' in patch || patch.cleanupMode === 'ai') void refreshAvailable(next)
     if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
+    if ('autoUpdate' in patch) applyUpdateSetting(next)
+    // The tray's update line is written in the app's language.
+    if ('uiLanguage' in patch) updateTray()
     if ('mcp' in patch) {
       if (next.mcp.enabled) restartMcp()
       else stopMcp()
@@ -351,6 +372,11 @@ function registerIpc() {
   ipcMain.handle('app:silentShortcutOk', () => silentShortcutOk())
   ipcMain.handle('app:signingShortcutOk', () => signingShortcutOk())
   ipcMain.handle('app:buildInfo', () => ({ version: app.getVersion(), official: OFFICIAL }))
+  // Updates
+  ipcMain.handle('updates:state', () => updateStatus())
+  ipcMain.handle('updates:check', () => checkNow())
+  ipcMain.handle('updates:download', () => downloadNow())
+  ipcMain.handle('updates:restart', () => restartToUpdate())
   // Account and plan
   ipcMain.handle('account:state', () => accountState())
   ipcMain.handle('account:signInStart', (_e, email: string) => signInStart(String(email)))
@@ -468,6 +494,21 @@ app.whenReady().then(async () => {
   startSharing()
   startPlanChecks()
   startMcp()
+  startUpdates({
+    official: OFFICIAL,
+    macSigned: import.meta.env.MAIN_VITE_AKOUO_MAC_SIGNED === '1',
+    settings: getSettings,
+    dictationState: () => dictation.current,
+    isOnline: systemOnline,
+    onChange: (status) => {
+      broadcast('updates:changed', status)
+      updateTray()
+    },
+    allowQuit: () => {
+      quitting = true
+    }
+  })
+  updateTray()
 })
 
 app.on('activate', showMain)

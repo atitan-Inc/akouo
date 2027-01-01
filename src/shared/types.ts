@@ -13,6 +13,7 @@ export interface Settings {
   // General
   uiLanguage: string // e.g. "en", "es"
   launchAtLogin: boolean
+  autoUpdate: boolean // download new versions in the background and install them when akouo quits
   showOverlay: boolean
   playSounds: boolean
   theme: 'system' | 'light' | 'dark'

@@ -5,6 +5,7 @@ import { migratePushKey } from './keys'
 export const DEFAULT_SETTINGS: Settings = {
   uiLanguage: 'en',
   launchAtLogin: false,
+  autoUpdate: true,
   showOverlay: true,
   playSounds: true,
   theme: 'light',

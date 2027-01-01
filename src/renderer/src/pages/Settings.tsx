@@ -15,6 +15,7 @@ import { McpSection } from '../components/McpPanel'
 import { PRIVACY_URL, TERMS_URL, TRAINING_URL } from '@shared/terms'
 import { Practice } from '../components/Practice'
 import { SigningSection } from '../components/Signing'
+import { UpdateRows } from '../components/Updates'
 
 export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'signing' | 'mcp' | 'account' | 'billing' | 'privacy'
 
@@ -223,6 +224,7 @@ function SystemSection() {
           <Toggle checked={s.showOverlay} onChange={(showOverlay) => update({ showOverlay })} />
         </Row>
       </Group>
+      <UpdateRows />
       <Group title="Sound">
         <Row label={t('set.sounds')}>
           <Toggle checked={s.playSounds} onChange={(playSounds) => update({ playSounds })} />
