@@ -34,7 +34,7 @@ export function onDevice(settings: Settings, provider: AiProviderId): boolean {
 }
 
 // Ollama marks models it runs on its own servers with "cloud", e.g. "qwen3:cloud" or "gpt-oss:120b-cloud".
-const runsRemotely = (model: string): boolean => /[:-]cloud(?=$|[:-])/i.test(model)
+export const runsRemotely = (model: string): boolean => /[:-]cloud(?=$|[:-])/i.test(model)
 
 // "qwen/Qwen3-8B" and "qwen3-8b" are the same model to us.
 const shortName = (name: string): string => name.slice(name.lastIndexOf('/') + 1).toLowerCase()
@@ -58,7 +58,7 @@ export function matchInstalled(wanted: string, installed: string[], preferred?: 
 }
 
 // Ollama reads a name without a tag as ":latest".
-const fullName = (provider: AiProviderId, model: string): string => (provider === 'local' && !model.includes(':') ? `${model}:latest` : model)
+export const fullName = (provider: AiProviderId, model: string): string => (provider === 'local' && !model.includes(':') ? `${model}:latest` : model)
 
 // Anything but an explicit "any" keeps text on the computer, including a damaged setting.
 const deviceOnly = (settings: Settings): boolean => settings.ai.auto.scope !== 'any'

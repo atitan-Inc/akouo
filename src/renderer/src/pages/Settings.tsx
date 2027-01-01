@@ -5,6 +5,7 @@ import { AI_PROVIDERS, aiProvider } from '@shared/providers'
 import { SILENT_MODELS, silentModel } from '@shared/silentModels'
 import { useT } from '../i18n'
 import { useApp } from '../state'
+import { usualLeavesComputer } from '@shared/autoRows'
 import { HoldKeyPicker, ShortcutInput } from '../components/KeyInputs'
 import { CameraSelect } from '../components/CameraSelect'
 import { Icon } from '../components/Icon'
@@ -284,6 +285,30 @@ function DictationSection() {
               Add it in Connections
             </button>
           </Notice>
+        )}
+        {s.cleanupMode === 'ai' && (
+          <>
+            <Row label={t('auto.cleanWith')} hint={s.ai.auto.on ? `${t('auto.settingsHint')} ${t('auto.dictationOnly')}` : undefined}>
+              <Select
+                value={s.ai.auto.on ? 'auto' : 'one'}
+                options={[
+                  { value: 'one', label: t('auto.one') },
+                  { value: 'auto', label: t('auto.eachShort') }
+                ]}
+                onChange={(v) => update({ ai: { ...s.ai, auto: { ...s.ai.auto, on: v === 'auto' } } })}
+              />
+            </Row>
+            {s.ai.auto.on && (
+              <>
+                {s.ai.auto.scope !== 'any' && usualLeavesComputer(s) && <Notice kind="warn">{t('auto.cloudUsual', { name: p.name })}</Notice>}
+                <div className="button-row">
+                  <button className="link small" onClick={() => go('connections')}>
+                    {t('auto.openConnections')}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
         )}
         {s.cleanupMode === 'ai' && (
           <Row label="Model details" hint="Change the exact model or server, and test it.">

@@ -10,7 +10,7 @@ export function makeT(lang: string): T {
   const table = TABLES[lang] ?? TABLES[lang.split('-')[0]] ?? en
   return (key, vars) => {
     let s = table[key] ?? en[key] ?? key
-    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v))
+    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, () => String(v))
     return s
   }
 }
