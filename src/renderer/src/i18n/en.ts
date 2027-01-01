@@ -191,6 +191,8 @@ export const en = {
   'offline.transcribed': 'You were offline, so speech was turned into text on this computer.',
   'offline.transcribedUnreached': 'akouo couldn’t reach {name}, so speech was turned into text on this computer.',
   'offline.silent': 'Silent dictation needs the internet, and you are offline.',
+  'offline.none': 'You were offline and no model on this computer could clean this up, so the basic cleanup was used.',
+  'offline.panel': 'akouo is offline right now. This is what it would use on this computer until the connection is back.',
 
   // Automatic updates: Settings → System, the notice when one is ready, and the tray menu.
   'updates.title': 'Updates',
@@ -229,6 +231,9 @@ export const en = {
   'updates.notReadyYet': 'akouo is still getting the update ready. Try again in a moment.',
   'updates.busyModel': 'A speech model is still downloading. Restart when it has finished.',
   'updates.privacy': 'Checking sends no information about you or what you dictate. GitHub sees this computer’s internet address, as with any download, and the request can name the akouo version you have.',
+  'updates.autoNotify': 'Check for new versions automatically',
+  'updates.autoNotifyHint': 'akouo looks for a new version shortly after it opens and every six hours, and tells you when one is out. This copy cannot install it by itself.',
+  'updates.error.notFinished': 'akouo couldn’t finish getting the update ready. It will try again the next time it opens.',
 
   'set.title': 'Settings',
   'set.general': 'General',

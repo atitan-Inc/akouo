@@ -3,6 +3,8 @@ import {
   autoDownloads,
   canInstall,
   canRestartNow,
+  checksByItself,
+  fileWasRefused,
   downloadedMeans,
   explainUpdateError,
   nextUpdateState,
@@ -45,6 +47,19 @@ describe('who may install updates', () => {
     expect(autoDownloads('install', false)).toBe(false)
     expect(autoDownloads('notify', true)).toBe(false)
     expect(autoDownloads('never', true)).toBe(false)
+  })
+  it('checks by itself only with the switch on, in a copy that can only tell you too', () => {
+    expect(checksByItself('install', true)).toBe(true)
+    expect(checksByItself('notify', true)).toBe(true)
+    expect(checksByItself('install', false)).toBe(false)
+    expect(checksByItself('notify', false)).toBe(false)
+    expect(checksByItself('never', true)).toBe(false)
+  })
+  it('gives up on a version only when its file was refused, not for a dropped connection', () => {
+    expect(fileWasRefused(explainUpdateError('Code signature at URL file:///x did not pass validation', true))).toBe(true)
+    expect(fileWasRefused(explainUpdateError('sha512 checksum mismatch', true))).toBe(true)
+    expect(fileWasRefused(explainUpdateError('net::ERR_CONNECTION_RESET', true))).toBe(false)
+    expect(fileWasRefused(explainUpdateError('anything', false))).toBe(false)
   })
   it('has "Update automatically" on by default', () => {
     expect(DEFAULT_SETTINGS.autoUpdate).toBe(true)
@@ -148,6 +163,14 @@ describe('a Mac: the file being here is not the update being ready', () => {
     expect(nextUpdateState(fetched, { type: 'downloaded', version: '0.3.0' }, quiet).kind).toBe('ready')
   })
 
+  it('stops waiting when the system never says it is ready, and says so whoever asked', () => {
+    const fetched: UpdateState = { kind: 'downloading', version: '0.3.0', percent: 100, checkedAt: NOW }
+    const stalled = nextUpdateState(fetched, { type: 'stalled' }, quiet)
+    expect(stalled).toEqual({ kind: 'error', message: 'notFinished', checkedAt: NOW })
+    expect(updateWording(stalled).key).toBe('updates.error.notFinished')
+    expect(nextUpdateState(idle, { type: 'stalled' }, quiet)).toEqual(idle)
+  })
+
   it('clears it when the system refuses the update', () => {
     const fetched: UpdateState = { kind: 'downloading', version: '0.3.0', percent: 100, checkedAt: NOW }
     const refused = { type: 'error', message: 'Code signature at URL file:///x did not pass validation', online: true } as const
@@ -214,6 +237,7 @@ describe('the words shown for each state', () => {
     { kind: 'error', message: 'unreachable' },
     { kind: 'error', message: 'notPublished' },
     { kind: 'error', message: 'signature' },
+    { kind: 'error', message: 'notFinished' },
     { kind: 'error', message: 'unknown' },
     { kind: 'error', message: 'not one of ours' }
   ]

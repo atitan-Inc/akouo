@@ -280,7 +280,7 @@ function registerIpc() {
     const settings = getSettings()
     const asked = Array.isArray(languages) ? languages.filter((l) => typeof l === 'string') : []
     // The same question cleanup asks, so the panel shows what a dictation would really get.
-    return { available, ...autoAnswer(settings, asked, available, failedJustNow()) }
+    return { available, ...autoAnswer(settings, asked, available, failedJustNow(), !systemOnline()) }
   })
 
   ipcMain.handle('history:list', () => getHistory())

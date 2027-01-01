@@ -133,9 +133,11 @@ describe('who cleans a dictation', () => {
   it('stays on this computer when the model there has just failed', async () => {
     vi.mocked(currentAvailable).mockReturnValue(have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] }))
     noteFailure({ provider: 'local', model: 'qwen3:8b' })
+    // It is the only thing that may be asked, so it is asked again rather than nothing. No cloud service is.
+    vi.mocked(chat).mockResolvedValue(done)
     const result = await cleanup(settings({}, { scope: 'device' }), said, 'fr')
-    expect(chat).not.toHaveBeenCalled()
-    expect(result).toEqual({ text: basic, note: 'No model on this computer was available, so the basic cleanup was used.' })
+    expect(vi.mocked(chat).mock.calls.map((c) => c[1])).toEqual(['local'])
+    expect(result).toEqual({ text: done, by: { provider: 'local', model: 'qwen3:8b' } })
   })
 
   it('names the Auto pick when it did the work', async () => {

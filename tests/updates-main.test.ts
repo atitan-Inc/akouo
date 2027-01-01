@@ -318,6 +318,40 @@ describe('a signed Mac: the system checks the update after the library has the f
     expect(u.downloads).toBe(3)
   })
 
+  it('tries again at every check after a dropped connection: that is not the file being refused', async () => {
+    const { w, u } = await fetched()
+    for (let n = 2; n <= 4; n++) {
+      u.systemFail!(new Error('net::ERR_CONNECTION_RESET'))
+      await vi.advanceTimersByTimeAsync(SIX_HOURS)
+      expect(u.downloads).toBe(n)
+    }
+    expect(w.updates.updateStatus().state.kind).toBe('downloading')
+  })
+
+  it('stops waiting after ten minutes without an answer from the system, and does not loop', async () => {
+    const { w, u } = await fetched()
+    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    expect(w.updates.updateStatus().state.kind).toBe('downloading')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'error', message: 'notFinished' })
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'notReady' })
+    // "Check now" works again, and the same version is not fetched again in this launch.
+    expect((await w.updates.checkNow()).state).toMatchObject({ kind: 'available', version: '0.3.0' })
+    await vi.advanceTimersByTimeAsync(SIX_HOURS * 3)
+    expect(u.downloads).toBe(1)
+    // If the system does answer after all, the update is ready.
+    u.systemDone!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'ready', version: '0.3.0' })
+  })
+
+  it('does not time out an update the system finished checking', async () => {
+    const { w, u } = await fetched()
+    u.systemDone!()
+    await vi.advanceTimersByTimeAsync(SIX_HOURS)
+    expect(w.updates.updateStatus().state.kind).toBe('ready')
+  })
+
   it('shows why when the person asked for the download', async () => {
     const w = await start({ platform: 'darwin', macSigned: true, autoUpdate: false })
     const u = made[0]
@@ -378,6 +412,28 @@ describe('a Mac build that is not signed with a Developer ID', () => {
     expect(u.autoDownload).toBe(false)
     expect(u.downloads).toBe(0)
     expect(u.restarts).toEqual([])
+  })
+
+  it('stops checking by itself when the switch is off; "Check now" still works', async () => {
+    const w = await start({ platform: 'darwin', macSigned: false, autoUpdate: false })
+    const u = made[0]
+    u.newer = '0.3.0'
+    await vi.advanceTimersByTimeAsync(SIX_HOURS * 3)
+    powerMonitor.emit('resume')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(u.checks).toBe(0)
+    expect((await w.updates.checkNow()).state).toMatchObject({ kind: 'notify-only', version: '0.3.0' })
+    expect(u.checks).toBe(1)
+    expect(u.downloads).toBe(0)
+  })
+
+  it('checks again when the switch is turned back on', async () => {
+    const w = await start({ platform: 'darwin', macSigned: false, autoUpdate: false })
+    await vi.advanceTimersByTimeAsync(SIX_HOURS)
+    w.settings = { ...w.settings, autoUpdate: true }
+    w.updates.applyUpdateSetting(w.settings)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(made[0].checks).toBe(1)
   })
 
   it('installs when the build is signed', async () => {

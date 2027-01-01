@@ -161,6 +161,7 @@ function AutoDetails({ setAuto }: { setAuto: (patch: Partial<Settings['ai']['aut
       )}
 
       <div className="provider-group-title">{t('auto.languages')}</div>
+      {fresh?.offline && <Notice kind="warn">{t('offline.panel')}</Notice>}
       {couldNotCheck && (
         <Notice kind="warn">
           {t('auto.checkFailed')}{' '}

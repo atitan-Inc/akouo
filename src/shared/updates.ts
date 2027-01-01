@@ -22,7 +22,8 @@ export type UpdateState = {
 // What this copy of akouo may do about a newer version.
 export type UpdateAbility = 'install' | 'notify' | 'never'
 // Why a check or a download failed. The words for each are in the interface strings (updates.error.*).
-export type UpdateProblem = 'offline' | 'unreachable' | 'notPublished' | 'signature' | 'unknown'
+// notFinished: the file came, but the system never said it was ready to install (Mac).
+export type UpdateProblem = 'offline' | 'unreachable' | 'notPublished' | 'signature' | 'notFinished' | 'unknown'
 // What the windows are told: the state, what this copy may do, and the version that is running.
 export type UpdateStatus = { state: UpdateState; can: UpdateAbility; version: string }
 // Why Restart was refused. busy: a dictation is being recorded or processed. modelDownload: a
@@ -50,6 +51,18 @@ export function canInstall(build: { official: boolean; platform: string; macSign
   if (build.platform === 'darwin') return build.macSigned ? 'install' : 'notify'
   if (build.platform === 'win32') return 'install'
   return 'notify'
+}
+
+// Whether akouo looks for a newer version by itself. "Update automatically" (or, in a copy that
+// can only tell you, "Check for new versions automatically") switches this off; "Check now" still works.
+export function checksByItself(can: UpdateAbility, autoUpdate: boolean): boolean {
+  return can !== 'never' && autoUpdate
+}
+
+// Whether a failed download means the file itself was refused (so fetching the same version again
+// would fail the same way), as opposed to a connection that dropped.
+export function fileWasRefused(problem: UpdateProblem): boolean {
+  return problem === 'signature'
 }
 
 // Whether a newer version is downloaded without asking.
@@ -97,6 +110,7 @@ export type UpdateEvent =
   | { type: 'progress'; percent: number }
   | { type: 'fetched'; version: string } // the file is here; the system is still checking it (Mac)
   | { type: 'downloaded'; version: string } // downloaded and checked: it can be installed
+  | { type: 'stalled' } // fetched, but the system never reported it ready
   | { type: 'error'; message: string; online: boolean }
 
 export interface UpdateContext {
@@ -133,6 +147,10 @@ export function nextUpdateState(state: UpdateState, event: UpdateEvent, ctx: Upd
       return { kind: 'downloading', version: event.version, percent: 100, ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}) }
     case 'downloaded':
       return { kind: 'ready', version: event.version, ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}) }
+    case 'stalled':
+      // Shown whoever asked: otherwise Settings would say "getting ready" for ever.
+      if (state.kind !== 'downloading') return state
+      return { kind: 'error', message: 'notFinished', ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}) }
     case 'error': {
       const kept = state.checkedAt ? { checkedAt: state.checkedAt } : {}
       if (ctx.asked) return { kind: 'error', message: explainUpdateError(event.message, event.online), ...kept }
@@ -145,7 +163,7 @@ export function nextUpdateState(state: UpdateState, event: UpdateEvent, ctx: Upd
   }
 }
 
-const PROBLEMS: UpdateProblem[] = ['offline', 'unreachable', 'notPublished', 'signature', 'unknown']
+const PROBLEMS: UpdateProblem[] = ['offline', 'unreachable', 'notPublished', 'signature', 'notFinished', 'unknown']
 
 // The line in the interface strings that says where the updates are, and what to fill in.
 // ("{when}" in updates.state.upToDate and updates.state.lastWorked is filled in by the window, which knows how to write a time.)

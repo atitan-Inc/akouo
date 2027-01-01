@@ -28,7 +28,7 @@ const settings = (ai: Partial<Settings['ai']> = {}, auto: Partial<Settings['ai']
 const said = 'we should move the meeting to thursday'
 const basic = 'We should move the meeting to thursday'
 const done = 'We should move the meeting to Thursday.'
-const noModel = 'No model on this computer was available, so the basic cleanup was used.'
+const offlineNone = 'You were offline and no model on this computer could clean this up, so the basic cleanup was used.'
 const qwen = { provider: 'local', model: 'qwen3:8b' }
 const unreachable = () => new AiError("Couldn't reach Claude. Check your internet connection.", undefined, true)
 const refused = () => new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })
@@ -65,8 +65,14 @@ describe('choosing who cleans a dictation offline', () => {
     expect(chooseAttempts(settings(), 'auto', there, { offline: true })).toEqual([{ ...qwen, auto: true }])
   })
 
-  it('leaves out what has just failed', () => {
-    expect(chooseAttempts(settings(), 'en', there, { offline: true, skip: [{ provider: 'local', model: 'qwen3:8b' }] })).toEqual([])
+  it('leaves out what has just failed, unless that would leave nothing to try', () => {
+    const skip = [{ provider: 'local' as const, model: 'qwen3:8b' }]
+    // The only model on the computer: tried again, so a second dictation offline is not left with nothing.
+    expect(chooseAttempts(settings(), 'en', there, { offline: true, skip })).toEqual([{ ...qwen, auto: true }])
+    // With another model there, the failed one is left out.
+    const two = chooseAttempts(settings(), 'en', { ...there, appleReady: true }, { offline: true, skip })
+    expect(two.length).toBeGreaterThan(0)
+    expect(two.some((a) => a.provider === 'local' && a.model === 'qwen3:8b')).toBe(false)
   })
 })
 
@@ -153,10 +159,22 @@ describe('cleaning up offline', () => {
     expect(await cleanup(settings({ provider: 'local', models: { local: 'qwen3:8b' } }), said, 'en', false, offline)).toEqual({ text: done, by: qwen })
   })
 
-  it('falls back to the basic cleanup, with the usual note, when nothing is on the computer', async () => {
+  it('falls back to the basic cleanup when nothing is on the computer, and says it was being offline', async () => {
     vi.mocked(currentAvailable).mockReturnValue(have({ keys: { anthropic: true } }))
-    expect(await cleanup(settings(), said, 'en', false, offline)).toEqual({ text: basic, note: noModel })
+    expect(await cleanup(settings(), said, 'en', false, offline)).toEqual({ text: basic, note: offlineNone })
     expect(chat).not.toHaveBeenCalled()
+    expect((await cleanup(settings({}, {}, { uiLanguage: 'de' }), said, 'en', false, offline)).note).toContain('offline')
+  })
+
+  it('still has something to try for the next dictation after the model on the computer failed offline', async () => {
+    vi.mocked(chat).mockRejectedValueOnce(new Error('model crashed')).mockResolvedValueOnce(done)
+    const first = await cleanup(settings(), said, 'en', false, offline)
+    expect(first).toEqual({ text: basic, note: offlineNone })
+    expect(failedJustNow()).toHaveLength(1)
+    // The failure list would leave nothing; it is set aside, and the model is asked again.
+    const second = await cleanup(settings(), said, 'en', false, offline)
+    expect(second.text).toBe(done)
+    expect(asked()).toEqual(['local', 'local'])
   })
 
   it('goes to the computer, not a second cloud service, when the network drops', async () => {

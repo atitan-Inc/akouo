@@ -64,7 +64,9 @@ win:
 nsis:
   artifactName: akouo-windows-setup.exe
   oneClick: true
-  createDesktopShortcut: always
+  # Created when akouo is first installed. Not "always": that puts a deleted shortcut back each
+  # time the installer is run again by hand. (An automatic update leaves the desktop alone either way.)
+  createDesktopShortcut: true
   shortcutName: akouo
 linux:
   target: [AppImage, deb]

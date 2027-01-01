@@ -20,6 +20,25 @@ function rows(settings: Settings, languages: string[], available: Available, ski
   return autoRows(settings, languages, picks, t, { available, unreachable })
 }
 
+describe('the rows while the computer is offline', () => {
+  const there: Available = { ...nothing, keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] }
+  const any = make({ provider: 'anthropic' }, { scope: 'any' })
+  const offlineRows = (settings: Settings, available: Available) => {
+    const { picks, unreachable, offline } = autoAnswer(settings, [settings.spokenLanguage, 'fr'], available, [], true)
+    expect(offline).toBe(true)
+    return autoRows(settings, ['fr'], picks, t, { available, unreachable })
+  }
+
+  it('shows the model on this computer, not the cloud service that cannot be reached', () => {
+    expect(rows(any, ['fr'], there).find((r) => r.language === 'fr')!.label).toBe('Mistral (your Mistral account)')
+    for (const row of offlineRows(any, there)) expect(row.label).toBe('Qwen (qwen3:8b) on this computer')
+  })
+
+  it('shows the basic cleanup when nothing is on the computer', () => {
+    for (const row of offlineRows(any, { ...nothing, keys: { mistral: true, anthropic: true } })) expect(row.label).toBe(t('auto.rowBasic'))
+  })
+})
+
 describe('recentLanguages', () => {
   const at = (createdAt: number, language: string) => ({ createdAt, language })
 

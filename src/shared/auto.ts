@@ -119,6 +119,15 @@ export interface ChooseOptions {
 // The usual service is never left out because it failed. The last argument may be just the skip list.
 export function chooseAttempts(settings: Settings, language: string, available: Available, options: Skip[] | ChooseOptions = {}): Attempt[] {
   const { offline = false, skip = [] } = Array.isArray(options) ? { skip: options } : options
+  const chosen = choose(settings, language, available, offline, skip)
+  // Leaving out what has just failed must never leave nothing to try: a model that failed a few
+  // minutes ago is still a better try than none. (Offline with one model on the computer; or
+  // "only my computer" with a usual service that is not on it.) The same rules about what may
+  // leave the computer apply to this second look.
+  return chosen.length || !skip.length ? chosen : choose(settings, language, available, offline, [])
+}
+
+function choose(settings: Settings, language: string, available: Available, offline: boolean, skip: Skip[]): Attempt[] {
   if (!offline) return ranked(settings, language, available, skip)
 
   // Offline is "only models on my computer", with Auto, for this one dictation.
@@ -190,17 +199,19 @@ function ranked(settings: Settings, language: string, available: Available, skip
 export interface AutoAnswer {
   picks: Record<string, Attempt[]> // by language asked about
   unreachable: Record<string, Skip> // languages whose first choice has just failed, and what that choice was
+  offline?: true // the computer is offline: the picks are what is on it
 }
 
-// What the Auto panel is told: for each language, what cleanup would try right now.
-export function autoAnswer(settings: Settings, languages: string[], available: Available, skip: Skip[] = []): AutoAnswer {
-  const answer: AutoAnswer = { picks: {}, unreachable: {} }
+// What the Auto panel is told: for each language, what cleanup would try right now. Offline, that
+// is what is on the computer, exactly as a dictation made now would get.
+export function autoAnswer(settings: Settings, languages: string[], available: Available, skip: Skip[] = [], offline = false): AutoAnswer {
+  const answer: AutoAnswer = { picks: {}, unreachable: {}, ...(offline ? { offline: true as const } : {}) }
   for (const asked of languages) {
     const { language } = cleanupLanguage(settings, asked)
-    const attempts = chooseAttempts(settings, language, available, skip)
+    const attempts = chooseAttempts(settings, language, available, { offline, skip })
     answer.picks[asked] = attempts
     if (!skip.length) continue
-    const [first] = chooseAttempts(settings, language, available)
+    const [first] = chooseAttempts(settings, language, available, { offline })
     if (first?.auto && !(attempts[0] && sameModel(first, attempts[0]) && attempts[0].auto)) answer.unreachable[asked] = { provider: first.provider, model: first.model }
   }
   return answer

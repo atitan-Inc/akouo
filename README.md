@@ -24,9 +24,9 @@ The installers aren't signed by Apple or Microsoft yet. On a Mac, the first time
 
 ### Updates
 
-The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The check sends no information about you or what you dictate; GitHub sees what any download shows (your computer's internet address), and the request can name the akouo version you have. Turn it off with **Settings → System → Update automatically**; **Check now** is in the same place.
+The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The check sends no information about you or what you dictate; GitHub sees what any download shows (your computer's internet address), and the request can name the akouo version you have. Turn it off with **Settings → System → Update automatically** (in a copy that can only tell you about a new version, the switch reads **Check for new versions automatically**); with it off akouo does not check by itself. **Check now** is in the same place and still works.
 
-- **Windows:** updates install by themselves.
+- **Windows:** updates install by themselves. The desktop shortcut is made when akouo is first installed; if you delete it, neither an update nor installing again puts it back.
 - **Mac:** updates install by themselves once the app is signed with an Apple Developer ID. Until then, akouo tells you a new version is out and opens the download page.
 - **A copy you build from this source** never checks for updates.
 

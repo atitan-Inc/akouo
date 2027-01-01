@@ -6,6 +6,8 @@ import * as electronUpdater from 'electron-updater'
 import type { Settings } from '@shared/types'
 import {
   autoDownloads,
+  checksByItself,
+  fileWasRefused,
   canInstall,
   downloadedMeans,
   explainUpdateError,
@@ -22,6 +24,7 @@ import {
 const FIRST_CHECK_MS = 15_000 // after launch, once akouo has settled
 const CHECK_EVERY_MS = 6 * 60 * 60_000
 const BACK_ONLINE_EVERY_MS = 60_000 // how often to look whether the network is back, after a check skipped offline
+const READY_WITHIN_MS = 10 * 60_000 // how long a Mac gets to check a fetched update before akouo stops waiting
 const TRIES_PER_VERSION = 2 // a version that fails to download is tried once more, then left until akouo is opened again
 
 export interface UpdateDeps {
@@ -44,6 +47,8 @@ let asked = false // the check or download going on was asked for by the person
 let testing = false // the state was forced from the environment, for a screenshot
 let lastTry = 0 // when akouo last asked GitHub, or would have had it been online
 let waitingForNetwork: NodeJS.Timeout | null = null
+let fetched = '' // the version whose file is here and which the system is checking (Mac)
+let waitingForSystem: NodeJS.Timeout | null = null
 const failures = new Map<string, number>() // downloads that failed, by version, since akouo was opened
 
 // A version that keeps failing (for example one the Mac refuses to accept) is not fetched again
@@ -81,9 +86,12 @@ function failed(e: unknown) {
   const code = (e as { code?: unknown } | null)?.code
   const message = `${typeof code === 'string' ? `${code} ` : ''}${e instanceof Error ? e.message : String(e)}`
   const online = deps?.isOnline() ?? true
-  log('failed:', explainUpdateError(message, online), scrub(message))
-  // Counted once per download: a Mac reports the same failure twice.
-  if (state.kind === 'downloading' && state.version) failures.set(state.version, (failures.get(state.version) ?? 0) + 1)
+  const problem = explainUpdateError(message, online)
+  log('failed:', problem, scrub(message))
+  // Only a file that was refused counts toward giving up on a version; a dropped connection is
+  // simply tried again at the next check. Counted once per download: a Mac reports a failure twice.
+  if (state.kind === 'downloading' && state.version && fileWasRefused(problem)) failures.set(state.version, (failures.get(state.version) ?? 0) + 1)
+  if (state.kind === 'downloading') stopWaitingForSystem()
   apply({ type: 'error', message, online })
 }
 
@@ -133,12 +141,18 @@ export function startUpdates(d: UpdateDeps) {
   u.on('update-downloaded', (info) => {
     const means = downloadedMeans(process.platform, 'library')
     log(means === 'ready' ? 'downloaded' : 'fetched, the system is checking it', info.version)
-    apply(means === 'ready' ? { type: 'downloaded', version: info.version } : { type: 'fetched', version: info.version })
+    if (means === 'ready') return apply({ type: 'downloaded', version: info.version })
+    apply({ type: 'fetched', version: info.version })
+    fetched = info.version
+    if (waitingForSystem) clearTimeout(waitingForSystem)
+    waitingForSystem = setTimeout(systemStalled, READY_WITHIN_MS)
   })
   systemUpdater.on('update-downloaded', () => {
-    if (downloadedMeans(process.platform, 'system') !== 'ready' || state.kind !== 'downloading' || !state.version) return
-    log('downloaded and checked by the system', state.version)
-    apply({ type: 'downloaded', version: state.version })
+    if (downloadedMeans(process.platform, 'system') !== 'ready' || !fetched) return
+    const version = fetched
+    stopWaitingForSystem()
+    log('downloaded and checked by the system', version)
+    apply({ type: 'downloaded', version })
   })
   // The system's own errors on a Mac arrive here too: the library passes them on.
   u.on('error', failed)
@@ -152,6 +166,23 @@ export function startUpdates(d: UpdateDeps) {
   powerMonitor.on('resume', () => {
     if (waitingForNetwork || Date.now() - lastTry >= CHECK_EVERY_MS) void checkQuietly()
   })
+}
+
+function stopWaitingForSystem() {
+  if (waitingForSystem) clearTimeout(waitingForSystem)
+  waitingForSystem = null
+  fetched = ''
+}
+
+// The Mac has had the file for ten minutes and said neither "ready" nor "refused". Stop waiting,
+// say so, and leave this version alone until akouo is opened again, so "Check now" works.
+function systemStalled() {
+  waitingForSystem = null
+  if (state.kind !== 'downloading' || !fetched) return
+  log('the system did not finish checking', fetched)
+  failures.set(fetched, TRIES_PER_VERSION)
+  asked = false
+  apply({ type: 'stalled' })
 }
 
 function stopWaitingForNetwork() {
@@ -173,10 +204,11 @@ async function check() {
   }
 }
 
-// The checks akouo makes by itself. With "Update automatically" off it waits for "Check now".
+// The checks akouo makes by itself. With "Update automatically" off it waits for "Check now",
+// in a copy that can only tell you about a new version too.
 async function checkQuietly() {
   if (!active || !deps || asked) return
-  if (can === 'install' && !deps.settings().autoUpdate) return
+  if (!checksByItself(can, deps.settings().autoUpdate)) return stopWaitingForNetwork()
   if (state.kind === 'ready' || state.kind === 'downloading') return
   lastTry = Date.now()
   if (!deps.isOnline()) {
@@ -225,7 +257,7 @@ export function applyUpdateSetting(settings: Settings) {
   updater().autoDownload = autoDownloads(can, settings.autoUpdate)
   if (settings.autoUpdate) {
     // Switched on with a version already found: fetch it now, quietly.
-    if (state.kind === 'available') {
+    if (state.kind === 'available' && can === 'install' && !givenUpOn(state.version)) {
       apply({ type: 'download-asked' })
       updater().downloadUpdate().catch(() => {})
     } else void checkQuietly()

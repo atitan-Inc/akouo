@@ -109,7 +109,21 @@ describe('choosing who cleans a dictation', () => {
   it('never leaves the computer because something failed', () => {
     const keys = have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] })
     const device = settings({}, { scope: 'device' })
-    expect(chooseAttempts(device, 'fr', keys, [{ provider: 'local', model: 'qwen3:8b' }])).toEqual([])
+    // The one model on the computer is tried again rather than nothing; no cloud service is.
+    expect(chooseAttempts(device, 'fr', keys, [{ provider: 'local', model: 'qwen3:8b' }])).toEqual([{ provider: 'local', model: 'qwen3:8b', auto: true }])
+    // With a second model there, the one that failed is still left out.
+    const two = have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'], appleReady: true })
+    const left = chooseAttempts(device, 'fr', two, [{ provider: 'local', model: 'qwen3:8b' }])
+    expect(left).toHaveLength(1)
+    expect(left[0].provider).toBe('apple')
+  })
+
+  it('ignores the failure list only when it would leave nothing to try', () => {
+    const keys = have({ keys: { mistral: true, anthropic: true } })
+    // Online, with a usual service: the failed pick is left out and the usual service remains.
+    const left = chooseAttempts(settings(), 'fr', keys, [mistral])
+    expect(left).toHaveLength(1)
+    expect(left[0]).toMatchObject({ provider: 'anthropic', auto: false })
   })
 
   it('does basic cleanup rather than call a cloud service when only the computer is allowed', () => {
@@ -211,7 +225,19 @@ describe('what the Auto panel is told', () => {
     const answer = autoAnswer({ ...device, translateToEnglish: true }, ['fr', 'en'], have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] }), [
       { provider: 'local', model: 'qwen3:8b' }
     ])
-    expect(answer.picks).toEqual({ fr: [], en: [] })
+    const qwen = [{ provider: 'local', model: 'qwen3:8b', auto: true }]
+    expect(answer.picks).toEqual({ fr: qwen, en: qwen })
+  })
+
+  it('answers offline with what is on the computer, and says it is offline', () => {
+    const there = have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] })
+    const online = autoAnswer(settings(), ['fr', 'en'], there)
+    expect(online.offline).toBeUndefined()
+    expect(online.picks.fr[0].provider).toBe('mistral')
+    const offline = autoAnswer(settings(), ['fr', 'en'], there, [], true)
+    expect(offline.offline).toBe(true)
+    for (const language of ['fr', 'en']) expect(offline.picks[language]).toEqual(chooseAttempts(settings(), language, there, { offline: true }))
+    expect(offline.picks.fr).toEqual([{ provider: 'local', model: 'qwen3:8b', auto: true }])
   })
 })
 

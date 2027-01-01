@@ -88,7 +88,8 @@ export async function cleanup(settings: Settings, raw: string, language: string,
   const offline = !isOnline()
   const planned = attemptsFor(settings, language, signed)
   let attempts = offline ? attemptsFor(settings, language, signed, true) : planned
-  if (!attempts.length) return { text: basic, note: 'No model on this computer was available, so the basic cleanup was used.' }
+  const offlineNone = () => say(settings.uiLanguage, 'offline.none')
+  if (!attempts.length) return { text: basic, note: offline ? offlineNone() : 'No model on this computer was available, so the basic cleanup was used.' }
 
   const system = instructionsFor(settings, language, signed)
   let note = ''
@@ -128,11 +129,16 @@ export async function cleanup(settings: Settings, raw: string, language: string,
       const next = attempts[i + 1]
       const here = next && staysHere(settings, next) ? next : attemptsFor(settings, language, signed, true)[0]
       if (here) attempts = [...attempts.slice(0, i + 1), here].slice(0, 2)
-      else if (noNetwork) break
+      else if (noNetwork) {
+        // Nothing on the computer can stand in: say it was being offline, not the service's fault.
+        note = offlineNone()
+        break
+      }
       moved = { unreached: noNetwork ? undefined : aiProvider(provider).name }
     }
   }
-  return { text: basic, note }
+  // Offline from the start and the model on the computer did not manage it: say so in plain words.
+  return { text: basic, note: offline ? offlineNone() : note }
 }
 
 // Cleans a History entry again from what was first said or signed. What was said about turning the

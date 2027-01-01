@@ -28,13 +28,33 @@ const REFUSALS: Partial<Record<RestartRefusal, StringKey>> = { busy: 'updates.bu
 const whatsNew = (version?: string) => window.akouo.app.openExternal(releaseUrl(version))
 const LATER_KEY = 'akouo.updates.later' // the version the person said "Later" to
 
+// Why Restart was last refused, for as long as that is still true: it goes away when the update
+// moves on, and "in the middle of a dictation" goes away when the dictation ends.
+function useRefusal(kind: string | undefined) {
+  const [refused, setRefused] = useState<RestartRefusal | null>(null)
+  useEffect(() => setRefused(null), [kind])
+  useEffect(() => {
+    if (refused !== 'busy') return
+    return window.akouo.dictation.onStatus((e) => {
+      if (e.state !== 'recording' && e.state !== 'transcribing' && e.state !== 'cleaning') setRefused(null)
+    })
+  }, [refused])
+  // A model download has no "finished" message here, so that reason is shown for a short while.
+  useEffect(() => {
+    if (refused !== 'modelDownload' && refused !== 'notReady') return
+    const timer = setTimeout(() => setRefused(null), 8000)
+    return () => clearTimeout(timer)
+  }, [refused])
+  return [refused, setRefused] as const
+}
+
 // At the top of the window: an update is downloaded and waits for a restart, or (in a copy that
 // cannot install updates) a new version is out.
 export function UpdateNotice() {
   const t = useT()
   const status = useUpdates()
   const [later, setLater] = useState(() => localStorage.getItem(LATER_KEY) ?? '')
-  const [refused, setRefused] = useState<RestartRefusal | null>(null)
+  const [refused, setRefused] = useRefusal(status?.state.kind)
   // Restart asked for from the tray menu and refused: show the notice again, with the reason.
   useEffect(
     () =>
@@ -88,7 +108,7 @@ export function UpdateRows() {
   const t = useT()
   const { settings: s, update } = useApp()
   const status = useUpdates()
-  const [refused, setRefused] = useState<RestartRefusal | null>(null)
+  const [refused, setRefused] = useRefusal(status?.state.kind)
   if (!status) return null
   const { state, can, version } = status
   const why = refused && REFUSALS[refused]
@@ -111,11 +131,10 @@ export function UpdateRows() {
   const working = state.kind === 'checking' || state.kind === 'downloading'
   return (
     <Group title={t('updates.title')}>
-      {can === 'install' && (
-        <Row label={t('updates.auto')} hint={t('updates.autoHint')}>
-          <Toggle checked={s.autoUpdate} onChange={(autoUpdate) => update({ autoUpdate })} />
-        </Row>
-      )}
+      {/* A copy that can only tell you about a new version gets the same switch, worded for what it does. */}
+      <Row label={t(can === 'install' ? 'updates.auto' : 'updates.autoNotify')} hint={t(can === 'install' ? 'updates.autoHint' : 'updates.autoNotifyHint')}>
+        <Toggle checked={s.autoUpdate} onChange={(autoUpdate) => update({ autoUpdate })} />
+      </Row>
       <Row label={label} hint={why ? `${line} ${t(why)}` : can === 'notify' && state.kind !== 'notify-only' ? `${line} ${t('updates.notifyHint')}` : line}>
         <div className="update-actions">
           {(state.kind === 'ready' || state.kind === 'notify-only' || state.kind === 'available') && (
