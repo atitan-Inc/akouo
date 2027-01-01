@@ -7,8 +7,9 @@ import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } fro
 import { practicePool, wordsWrong } from '@shared/practice'
 import { lipRead } from './lipread'
 import { recleanup } from './cleanup'
-import { refreshAvailable } from './available'
-import { chooseAttempts } from '@shared/auto'
+import { refreshAtLaunch, refreshAvailable } from './available'
+import { failedJustNow, forgetFailures } from './failures'
+import { autoAnswer } from '@shared/auto'
 import { explainHttpError, joinUrl, testProvider } from './ai'
 import { appleStatus, stopApple } from './apple'
 import { sttProvider, type AiProviderId } from '@shared/providers'
@@ -230,8 +231,9 @@ function registerIpc() {
     if (next.silent.share && (!wasSharing || !next.silent.shareSince)) next = updateSettings({ silent: { ...next.silent, shareSince: Date.now() } })
     if (wasSharing && !next.silent.share) dropQueue()
     const hotkeys = registerHotkeys(next)
-    // Keys, server addresses and Auto's own settings all live here.
-    if ('ai' in patch) void refreshAvailable(next)
+    // Keys, server addresses and Auto's own settings all live here. Turning AI cleanup on needs the read too.
+    if ('ai' in patch) forgetFailures()
+    if ('ai' in patch || patch.cleanupMode === 'ai') void refreshAvailable(next)
     if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
     if ('mcp' in patch) {
       if (next.mcp.enabled) restartMcp()
@@ -242,6 +244,7 @@ function registerIpc() {
   })
   ipcMain.handle('secret:set', (_e, name: KeyName, value: string) => {
     setSecret(name, value)
+    forgetFailures()
     void refreshAvailable(getSettings())
     return getSettings()
   })
@@ -250,7 +253,8 @@ function registerIpc() {
     const available = await refreshAvailable(getSettings())
     const settings = getSettings()
     const asked = Array.isArray(languages) ? languages.filter((l) => typeof l === 'string') : []
-    return { available, picks: Object.fromEntries(asked.map((l) => [l, chooseAttempts(settings, l, available)])) }
+    // The same question cleanup asks, so the panel shows what a dictation would really get.
+    return { available, ...autoAnswer(settings, asked, available, failedJustNow()) }
   })
 
   ipcMain.handle('history:list', () => getHistory())
@@ -458,7 +462,7 @@ app.whenReady().then(async () => {
   onHotkeyStatus((s) => broadcast('hotkeys:changed', s))
   const settings = getSettings()
   registerHotkeys(settings)
-  void refreshAvailable(settings)
+  refreshAtLaunch(settings)
   onAccountChange((a) => broadcast('account:changed', a))
   if (getSettings().silent.share && !getSettings().silent.shareSince) updateSettings({ silent: { ...getSettings().silent, shareSince: Date.now() } })
   startSharing()

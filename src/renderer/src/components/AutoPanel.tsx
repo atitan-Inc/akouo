@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Attempt, Available } from '@shared/auto'
-import { autoRows, pinChoices, recentLanguages, usualLeavesComputer, type AutoRow } from '@shared/autoRows'
+import type { AutoAnswer, Available } from '@shared/auto'
+import { autoRows, pinChoices, recentLanguages, switchChoices, usualLeavesComputer, type AutoRow } from '@shared/autoRows'
 import { SPOKEN_LANGUAGES, languageName } from '@shared/languages'
-import { AI_PROVIDERS, aiProvider, type AiProviderId } from '@shared/providers'
+import { aiProvider, type AiProviderId } from '@shared/providers'
 import type { HistoryEntry, Settings } from '@shared/types'
 import { useT } from '../i18n'
 import { useApp } from '../state'
@@ -67,7 +67,9 @@ function AutoDetails({ setAuto }: { setAuto: (patch: Partial<Settings['ai']['aut
   const { settings } = useApp()
   const auto = settings.ai.auto
   const [history, setHistory] = useState<HistoryEntry[]>([])
-  const [read, setRead] = useState<{ of: string; available: Available; picks: Record<string, Attempt[]> } | null>(null)
+  const [read, setRead] = useState<({ of: string; available: Available } & AutoAnswer) | null>(null)
+  const [failed, setFailed] = useState('') // the settings the last read failed for
+  const [tries, setTries] = useState(0)
   const [all, setAll] = useState(false)
   const [changing, setChanging] = useState('')
 
@@ -77,25 +79,37 @@ function AutoDetails({ setAuto }: { setAuto: (patch: Partial<Settings['ai']['aut
   }, [])
 
   // Asked again whenever something that changes the answer does. An older answer is never shown for newer settings.
-  const now = JSON.stringify([settings.ai, settings.savedKeys])
+  // "Translate to English" is among them: it changes which language cleanup goes by.
+  const now = JSON.stringify([settings.ai, settings.savedKeys, settings.translateToEnglish])
   useEffect(() => {
     let current = true
-    window.akouo.auto.available(ALL_CODES).then((r) => current && setRead({ of: now, ...r }))
+    window.akouo.auto
+      .available(ALL_CODES)
+      .then((r) => {
+        if (!current) return
+        setRead({ of: now, ...r })
+        setFailed('')
+      })
+      // Never left on "Checking…": say it couldn't be checked and offer to try again.
+      .catch(() => current && setFailed(now))
     return () => {
       current = false
     }
-  }, [now])
+  }, [now, tries])
   const fresh = read?.of === now ? read : null
+  const couldNotCheck = !fresh && failed === now
 
   const recent = useMemo(() => recentLanguages(history), [history])
-  const rows = autoRows(settings, all ? [...recent, ...ALL_CODES] : recent, fresh?.picks ?? {}, t, fresh?.available)
+  const rows = autoRows(settings, all ? [...recent, ...ALL_CODES] : recent, fresh?.picks ?? {}, t, {
+    available: fresh?.available,
+    unreachable: fresh?.unreachable,
+    failed: couldNotCheck
+  })
 
   const usual = aiProvider(settings.ai.provider)
   const cloudUsual = auto.scope !== 'any' && usualLeavesComputer(settings)
-  // Services connected for Auto to choose from: a saved key, or a custom server that lists models.
-  const connected = AI_PROVIDERS.filter((p) =>
-    p.id === 'custom' ? !!read?.available.customModels.length : p.needsKey && settings.savedKeys[p.id]
-  )
+  // Under "only my computer" these are the services on this computer, so one switched off earlier can come back.
+  const switches = switchChoices(settings, read?.available)
   const allow = (id: AiProviderId, on: boolean) =>
     setAuto({ excluded: on ? auto.excluded.filter((e) => e !== id) : [...auto.excluded, id] })
   const setPin = (language: string, pin?: { provider: AiProviderId; model: string }) => {
@@ -125,14 +139,16 @@ function AutoDetails({ setAuto }: { setAuto: (patch: Partial<Settings['ai']['aut
         <p className="muted small">{t('auto.usualHint')}</p>
       )}
 
-      {auto.scope === 'any' && (
+      {settings.translateToEnglish && <p className="muted small">{t('auto.translated')}</p>}
+
+      {(auto.scope === 'any' || switches.length > 0) && (
         <div className="auto-services">
           <div className="provider-group-title">{t('auto.switches')}</div>
-          {connected.length ? (
+          {switches.length ? (
             <>
               <div className="auto-switches">
-                {connected.map((p) => (
-                  <Toggle key={p.id} label={p.name} checked={!auto.excluded.includes(p.id)} onChange={(on) => allow(p.id, on)} />
+                {switches.map((p) => (
+                  <Toggle key={p.id} label={p.name} checked={p.on} onChange={(on) => allow(p.id, on)} />
                 ))}
               </div>
               <p className="muted small">{t('auto.switchesHint')}</p>
@@ -144,6 +160,20 @@ function AutoDetails({ setAuto }: { setAuto: (patch: Partial<Settings['ai']['aut
       )}
 
       <div className="provider-group-title">{t('auto.languages')}</div>
+      {couldNotCheck && (
+        <Notice kind="warn">
+          {t('auto.checkFailed')}{' '}
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              setFailed('')
+              setTries(tries + 1)
+            }}
+          >
+            {t('auto.retry')}
+          </button>
+        </Notice>
+      )}
       {rows.length === 0 && <p className="muted small">{t('auto.noLanguages')}</p>}
       <ul className="auto-rows">
         {rows.map((row) => (
@@ -177,6 +207,7 @@ function LanguageRow({ row, onChange, onUnpin }: { row: AutoRow; onChange: () =>
         {row.pinned && !row.pinIgnored && <span className="chip accent">{t('auto.pinned')}</span>}
         {row.pinned && !row.pinIgnored && <span className="auto-pin muted small">{row.pinName}</span>}
         {row.pinIgnored && <span className="auto-ignored small">{t('auto.pinIgnored', { name: row.pinName ?? '' })}</span>}
+        {row.note && <span className="auto-ignored small">{row.note}</span>}
       </span>
       <span className="auto-actions">
         <button className="btn ghost small" onClick={onChange} aria-label={t('auto.changeFor', { language: languageName(row.language) })}>

@@ -18,42 +18,47 @@ const aya = local('aya-expanse')
 const mistralHere = local('mistral')
 const mistral = cloud('mistral')
 
-// Every list ends with these, so someone who only has one of their keys is still served.
+// The large general services. Under "any service I have connected" a person wants the strongest model,
+// so these come before the models on the computer.
 const general = [cloud('anthropic'), cloud('openai'), cloud('gemini')]
 
+// Every list is in the same order: services made for the language, then the general services,
+// then models on the computer, then Apple Intelligence. "Only models on my computer" leaves the
+// first two groups out (see chooseAttempts), so there the models on the computer come first.
+
 // For every other language.
-export const DEFAULT_ROUTE: Candidate[] = [aya, qwen, gemma, ...general]
+export const DEFAULT_ROUTE: Candidate[] = [...general, aya, qwen, gemma]
 
-const indian = [cloud('sarvam'), aya, gemma, qwen, ...general]
-const european = [mistral, mistralHere, qwen, apple, ...general]
+const indian = [cloud('sarvam'), ...general, aya, gemma, qwen]
+const european = [mistral, ...general, mistralHere, qwen, apple]
 
-// A service made for the language comes first; without one, models on the computer do.
 export const ROUTES: Record<string, Candidate[]> = {
-  ar: [cloud('cohere'), local('command-r7b-arabic'), aya, ...general],
+  ar: [cloud('cohere'), ...general, local('command-r7b-arabic'), aya],
   bn: indian,
   de: european,
-  en: [qwen, local('llama3.2'), apple, ...general],
+  en: [...general, qwen, local('llama3.2'), apple],
   es: european,
-  fr: [mistral, cloud('cohere'), mistralHere, qwen, apple, ...general],
+  fr: [mistral, cloud('cohere'), ...general, mistralHere, qwen, apple],
   ha: DEFAULT_ROUTE,
   hi: indian,
   id: DEFAULT_ROUTE,
-  ja: [cloud('plamo'), qwen, gemma, apple, ...general],
+  ja: [cloud('plamo'), ...general, qwen, gemma, apple],
   mr: indian,
-  pt: [cloud('maritaca'), mistral, mistralHere, qwen, apple, ...general],
+  pt: [cloud('maritaca'), mistral, ...general, mistralHere, qwen, apple],
   ru: DEFAULT_ROUTE,
   sw: DEFAULT_ROUTE,
   te: indian,
   tr: DEFAULT_ROUTE,
   ur: indian,
   vi: DEFAULT_ROUTE,
-  zh: [cloud('alibaba'), cloud('moonshot'), cloud('deepseek'), qwen, local('deepseek-r1'), apple, ...general]
+  zh: [cloud('alibaba'), cloud('moonshot'), cloud('deepseek'), ...general, qwen, local('deepseek-r1'), apple]
 }
 
-// The ranked list for a language code. Empty when no language is known ("auto", blank or a made-up code).
+// The ranked list for a language code. Every language has one: its own, or the default list.
+// Empty only when no language is known (blank or "auto"); then the usual service is used.
 export function routeFor(language: string): Candidate[] {
-  if (language === 'auto' || !SPOKEN_LANGUAGES.some((l) => l.code === language)) return []
-  return ROUTES[language] ?? DEFAULT_ROUTE
+  if (!language || language === 'auto') return []
+  return Object.hasOwn(ROUTES, language) ? ROUTES[language] : DEFAULT_ROUTE
 }
 
 // Extra writing rules for the cleanup instructions, by language.

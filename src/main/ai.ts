@@ -1,3 +1,4 @@
+import { isLoopback } from '@shared/auto'
 import { aiProvider, urlFor, type AiProvider, type AiProviderId } from '@shared/providers'
 import type { Settings, TestResult } from '@shared/types'
 import { appleRespond, appleStatus } from './apple'
@@ -27,8 +28,16 @@ export function explainHttpError(service: string, status: number, body: string):
   return `${service} returned an error (${status}): ${detail}`
 }
 
+// A server on this computer is never followed to another address: what was dictated must not be
+// forwarded somewhere else. Cloud services keep the normal behaviour.
+export function stayHere(url: string): { redirect: 'error' } | Record<string, never> {
+  return isLoopback(url) ? { redirect: 'error' } : {}
+}
+
 function networkError(service: string, url: string, e: unknown): AiError {
   const local = /localhost|127\.0\.0\.1/.test(url)
+  if (isLoopback(url) && /redirect/i.test(`${(e as Error)?.message} ${((e as Error)?.cause as Error)?.message}`))
+    return new AiError(`${service} at ${url} tried to pass the request on to another address, so akouo stopped. Nothing was sent there.`)
   return new AiError(
     local
       ? `Couldn't reach ${service} at ${url}. Make sure the app (for example Ollama or LM Studio) is open.`
@@ -50,12 +59,18 @@ export function rejectedParam(errorBody: string): 'temperature' | 'max_tokens' |
   return null
 }
 
+// Claude must be told how long its reply may be. Cleaned text is about as long as what was said,
+// so the room grows with the dictation; a reply that is cut off counts as a failure.
+export function replyRoom(user: string): number {
+  return Math.min(16_000, Math.max(2048, Math.ceil(user.length / 2) + 512))
+}
+
 function buildBody(api: 'anthropic' | 'openai', providerId: string, model: string, system: string, user: string, skip: Set<string>) {
   const sendTemperature = providerId !== 'anthropic' && providerId !== 'openai' && providerId !== 'moonshot' && !skip.has('temperature')
   if (api === 'anthropic') {
     return {
       model,
-      max_tokens: 2048,
+      max_tokens: replyRoom(user),
       ...(sendTemperature ? { temperature: 0.1 } : {}),
       system,
       messages: [{ role: 'user', content: user }]
@@ -115,7 +130,8 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
         method: 'POST',
         headers,
         body: JSON.stringify(buildBody(api, p.id, model, system, user, skip)),
-        signal: limit ?? AbortSignal.timeout(60_000)
+        signal: limit ?? AbortSignal.timeout(60_000),
+        ...stayHere(url)
       })
     } catch (e) {
       throw networkError(p.name, url, e)

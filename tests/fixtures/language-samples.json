@@ -1,0 +1,23 @@
+{
+  "ar": ["هل وصلت الرسالة أمس؟", "نعم، وصلت في المساء.", "سأتصل بك غدًا؛ لا تقلق."],
+  "bn": ["আমি আগামীকাল অফিসে যাব।", "তুমি কি আজ আসবে?"],
+  "de": ["Ich schicke dir morgen den Bericht.", "Hast du die Rechnung schon bezahlt?", "Wir treffen uns nach dem Mittagessen im Besprechungsraum."],
+  "en": ["I'll send the report tomorrow.", "Did you get my message?"],
+  "es": ["¿Recibiste mi mensaje?", "¡Qué buena noticia!", "Te envío el informe mañana."],
+  "fa": ["آیا فردا به دفتر می‌آیی؟", "بله، ساعت نه می‌آیم."],
+  "fr": ["Avez-vous reçu mon message\u00a0?", "Quelle bonne nouvelle\u202f!", "Voici le plan\u00a0: on commence demain\u00a0; le reste suivra."],
+  "ha": ["Ina so in ɗauki littafin.", "Ya ƙare aikin jiya.", "Ta ɓoye kuɗin."],
+  "he": ["האם קיבלת את ההודעה?", "כן, קיבלתי אותה אתמול בערב."],
+  "hi": ["मैं कल दफ़्तर जाऊँगा।", "क्या आप आज आ रहे हैं?"],
+  "id": ["Saya akan mengirim laporannya besok.", "Apakah kamu sudah makan?"],
+  "ja": ["明日の会議は十時からです。", "メッセージは届きましたか。"],
+  "mr": ["मी उद्या कार्यालयात जाईन.", "तू आज येणार आहेस का?"],
+  "pt": ["Vou enviar o relatório amanhã.", "Você recebeu a minha mensagem?"],
+  "ru": ["Он сказал: «Я приду завтра».", "Вы получили моё сообщение?"],
+  "sw": ["Nitatuma ripoti kesho.", "Umepokea ujumbe wangu?"],
+  "te": ["నేను రేపు కార్యాలయానికి వెళ్తాను.", "మీరు ఈ రోజు వస్తున్నారా?"],
+  "tr": ["Yarın İstanbul'a gidiyorum.", "Işık açık mı?", "Toplantı saat onda başlıyor."],
+  "ur": ["کیا آپ کل آ رہے ہیں؟", "جی ہاں، میں صبح پہنچ جاؤں گا۔"],
+  "vi": ["Tôi sẽ gửi báo cáo vào ngày mai.", "Bạn đã nhận được tin nhắn của tôi chưa?"],
+  "zh": ["明天的会议十点开始。", "你收到我的消息了吗？", "好的，我马上过去。"]
+}

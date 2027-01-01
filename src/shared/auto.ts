@@ -14,7 +14,18 @@ export interface Available {
 export interface Attempt {
   provider: AiProviderId
   model: string
-  auto: boolean // chosen by Auto (gets the shorter time limit), not the person's usual service
+  auto: boolean // chosen by Auto, not the person's usual service (tried first, with a shorter time limit)
+  top?: true // the usual service, and also what Auto itself would choose for this language
+}
+
+// A service and model Auto leaves out for now, because an attempt with it has just failed.
+export type Skip = Pick<Attempt, 'provider' | 'model'>
+
+// The language cleanup chooses a model by and writes by. Speech the engine already translated reaches
+// the AI as English; signed text is never translated. Cleanup, the Apple warm-up and the Auto panel all ask here.
+export function cleanupLanguage(settings: Pick<Settings, 'translateToEnglish'>, language: string, signed = false): { language: string; translated: boolean } {
+  const translated = !!settings.translateToEnglish && !signed
+  return { language: translated ? 'en' : language, translated }
 }
 
 // Is this an address on this computer?
@@ -63,13 +74,16 @@ export const fullName = (provider: AiProviderId, model: string): string => (prov
 // Anything but an explicit "any" keeps text on the computer, including a damaged setting.
 const deviceOnly = (settings: Settings): boolean => settings.ai.auto.scope !== 'any'
 
+const skipped = (skip: Skip[], provider: AiProviderId, model: string): boolean =>
+  skip.some((s) => s.provider === provider && fullName(provider, s.model) === fullName(provider, model))
+
 // The candidate as it would be tried (with the installed model's real name), or null if it can't be used.
-function usable(settings: Settings, { provider, model }: Candidate, available: Available, pinned: boolean): Attempt | null {
+function usable(settings: Settings, { provider, model }: Candidate, available: Available, pinned: boolean, skip: Skip[]): Attempt | null {
   if (settings.ai.auto.excluded.includes(provider)) return null
   if (deviceOnly(settings) && !onDevice(settings, provider)) return null
 
   if (provider === 'local' || provider === 'custom') {
-    let installed = provider === 'local' ? available.localModels : available.customModels
+    let installed = (provider === 'local' ? available.localModels : available.customModels).filter((m) => !skipped(skip, provider, m))
     if (deviceOnly(settings)) installed = installed.filter((m) => !runsRemotely(m))
     // A pin names one installed model; a ranked entry names a family.
     const found = pinned
@@ -78,8 +92,10 @@ function usable(settings: Settings, { provider, model }: Candidate, available: A
     return found ? { provider, model: found, auto: true } : null
   }
 
-  const ready = provider === 'apple' ? available.appleReady : available.keys[provider]
-  return ready ? { provider, model, auto: true } : null
+  if (provider === 'apple') return available.appleReady && !skipped(skip, provider, model) ? { provider, model, auto: true } : null
+  // For a cloud service the table names the service; the model is the one the person chose for it, if any.
+  const chosen = pinned ? model : settings.ai.models[provider] || model
+  return available.keys[provider] && !skipped(skip, provider, chosen) ? { provider, model: chosen, auto: true } : null
 }
 
 // The person's usual service, unless using it would send text off the computer when that isn't allowed.
@@ -95,7 +111,8 @@ function sameModel(a: Attempt, b: Attempt): boolean {
 }
 
 // What to try for one dictation, in order: at most two attempts. Empty means basic cleanup.
-export function chooseAttempts(settings: Settings, language: string, available: Available): Attempt[] {
+// `skip` lists what Auto should leave out for now; the usual service is never left out.
+export function chooseAttempts(settings: Settings, language: string, available: Available, skip: Skip[] = []): Attempt[] {
   const usual = usualAttempt(settings)
   const fallback = usual ? [usual] : []
   if (!settings.ai.auto.on) return fallback
@@ -104,15 +121,34 @@ export function chooseAttempts(settings: Settings, language: string, available: 
   const ranked = routeFor(code)
   if (!ranked.length) return fallback
 
-  const pin = settings.ai.auto.pins[code]
-  let pick = pin ? usable(settings, pin, available, true) : null
+  const pin = Object.hasOwn(settings.ai.auto.pins, code) ? settings.ai.auto.pins[code] : undefined
+  let pick = pin ? usable(settings, pin, available, true, skip) : null
   for (const candidate of ranked) {
     if (pick) break
-    pick = usable(settings, candidate, available, false)
+    pick = usable(settings, candidate, available, false, skip)
   }
 
   if (!pick) return fallback
   if (!usual) return [pick]
   // The same model as the usual service is tried once, with the usual service's longer time limit.
-  return sameModel(pick, usual) ? [usual] : [pick, usual]
+  return sameModel(pick, usual) ? [{ ...usual, top: true }] : [pick, usual]
+}
+
+export interface AutoAnswer {
+  picks: Record<string, Attempt[]> // by language asked about
+  unreachable: Record<string, Skip> // languages whose first choice has just failed, and what that choice was
+}
+
+// What the Auto panel is told: for each language, what cleanup would try right now.
+export function autoAnswer(settings: Settings, languages: string[], available: Available, skip: Skip[] = []): AutoAnswer {
+  const answer: AutoAnswer = { picks: {}, unreachable: {} }
+  for (const asked of languages) {
+    const { language } = cleanupLanguage(settings, asked)
+    const attempts = chooseAttempts(settings, language, available, skip)
+    answer.picks[asked] = attempts
+    if (!skip.length) continue
+    const [first] = chooseAttempts(settings, language, available)
+    if (first?.auto && !(attempts[0] && sameModel(first, attempts[0]) && attempts[0].auto)) answer.unreachable[asked] = { provider: first.provider, model: first.model }
+  }
+  return answer
 }

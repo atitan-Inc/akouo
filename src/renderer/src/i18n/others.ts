@@ -35,7 +35,7 @@ export const es: Partial = {
   'auto.scopeAny': 'Cualquier servicio que haya conectado',
   'auto.dictationOnly': 'Esto solo afecta a la limpieza del dictado. El resumen diario y el dictado silencioso mantienen sus propios ajustes.',
   'auto.usualHint': 'Cuando Auto no tiene nada mejor para un idioma, usa tu servicio habitual: el marcado como «En uso».',
-  'auto.cloudUsual': 'Tu servicio habitual, {name}, no está en este ordenador. Si ningún modelo de este ordenador puede hacerlo, se usa la limpieza básica y no se envía nada.',
+  'auto.cloudUsual': 'Tu servicio habitual, {name}, no está en este ordenador. Si ningún modelo de este ordenador puede hacerlo, se usa la limpieza básica y tu dictado no se envía a ningún servicio de limpieza.',
   'auto.switches': 'Servicios que Auto puede elegir',
   'auto.switchesHint': 'Desactiva un servicio para que Auto no lo elija. Si es tu servicio habitual, se sigue usando.',
   'auto.noServices': 'Todavía no hay ningún servicio con una clave guardada.',
@@ -61,6 +61,12 @@ export const es: Partial = {
   'auto.rowBasic': 'ningún modelo de este ordenador puede hacerlo: se usa la limpieza básica',
   'auto.rowNothing': 'nada de lo conectado puede hacerlo: se usa la limpieza básica',
   'auto.rowChecking': 'Comprobando…',
+  'auto.rowMissing': '{model} no está instalado: se usa la limpieza básica',
+  'auto.rowFailed': 'no se ha podido comprobar ahora',
+  'auto.rowUnreachable': 'No se ha podido conectar con {name} ahora mismo, así que se usa esto durante unos minutos',
+  'auto.checkFailed': 'akouo no ha podido comprobar ahora qué hay disponible.',
+  'auto.retry': 'Volver a intentar',
+  'auto.translated': 'El habla se está traduciendo al inglés, así que el dictado hablado en cualquier idioma se limpia con el modelo del inglés.',
   'history.cleanedBy': 'Limpiado por {name}'
 }
 
@@ -96,7 +102,7 @@ export const fr: Partial = {
   'auto.scopeAny': 'Tout service que j’ai connecté',
   'auto.dictationOnly': 'Cela ne concerne que le nettoyage de la dictée. Le résumé du jour et la dictée silencieuse gardent leurs propres réglages.',
   'auto.usualHint': 'Quand Auto n’a rien de mieux pour une langue, il utilise votre service habituel : celui marqué « Utilisé ».',
-  'auto.cloudUsual': 'Votre service habituel, {name}, n’est pas sur cet ordinateur. Si aucun modèle de cet ordinateur ne peut le faire, le nettoyage de base est utilisé et rien n’est envoyé.',
+  'auto.cloudUsual': 'Votre service habituel, {name}, n’est pas sur cet ordinateur. Si aucun modèle de cet ordinateur ne peut le faire, le nettoyage de base est utilisé et votre dictée n’est envoyée à aucun service de nettoyage.',
   'auto.switches': 'Services qu’Auto peut choisir',
   'auto.switchesHint': 'Désactivez un service pour qu’Auto ne le choisisse pas. S’il s’agit de votre service habituel, il reste utilisé.',
   'auto.noServices': 'Aucun service avec une clé enregistrée pour l’instant.',
@@ -122,6 +128,12 @@ export const fr: Partial = {
   'auto.rowBasic': 'aucun modèle de cet ordinateur ne peut le faire : le nettoyage de base est utilisé',
   'auto.rowNothing': 'rien de connecté ne peut le faire : le nettoyage de base est utilisé',
   'auto.rowChecking': 'Vérification…',
+  'auto.rowMissing': '{model} n’est pas installé : le nettoyage de base est utilisé',
+  'auto.rowFailed': 'vérification impossible pour le moment',
+  'auto.rowUnreachable': '{name} est injoignable pour le moment : ceci est utilisé pendant quelques minutes',
+  'auto.checkFailed': 'akouo n’a pas pu vérifier ce qui est disponible pour le moment.',
+  'auto.retry': 'Réessayer',
+  'auto.translated': 'La parole est traduite en anglais : la dictée parlée, quelle que soit la langue, est nettoyée par le modèle choisi pour l’anglais.',
   'history.cleanedBy': 'Nettoyé par {name}'
 }
 
@@ -157,7 +169,7 @@ export const de: Partial = {
   'auto.scopeAny': 'Jeden Dienst, den ich verbunden habe',
   'auto.dictationOnly': 'Das betrifft nur die Bereinigung von Diktaten. Die Tageszusammenfassung und das stille Diktat behalten ihre eigenen Einstellungen.',
   'auto.usualHint': 'Wenn Auto für eine Sprache nichts Besseres hat, nutzt es deinen üblichen Dienst: den mit „In Verwendung“.',
-  'auto.cloudUsual': 'Dein üblicher Dienst, {name}, ist nicht auf diesem Computer. Wenn kein Modell auf diesem Computer die Aufgabe übernehmen kann, wird die einfache Bereinigung verwendet und nichts gesendet.',
+  'auto.cloudUsual': 'Dein üblicher Dienst, {name}, ist nicht auf diesem Computer. Wenn kein Modell auf diesem Computer die Aufgabe übernehmen kann, wird die einfache Bereinigung verwendet und dein Diktat an keinen Bereinigungsdienst gesendet.',
   'auto.switches': 'Dienste, die Auto wählen darf',
   'auto.switchesHint': 'Schalte einen Dienst aus, damit Auto ihn nicht wählt. Ist er dein üblicher Dienst, wird er trotzdem verwendet.',
   'auto.noServices': 'Noch kein Dienst mit gespeichertem Schlüssel.',
@@ -183,6 +195,12 @@ export const de: Partial = {
   'auto.rowBasic': 'kein Modell auf diesem Computer kann das: die einfache Bereinigung wird verwendet',
   'auto.rowNothing': 'nichts Verbundenes kann das: die einfache Bereinigung wird verwendet',
   'auto.rowChecking': 'Wird geprüft…',
+  'auto.rowMissing': '{model} ist nicht installiert: die einfache Bereinigung wird verwendet',
+  'auto.rowFailed': 'lässt sich gerade nicht prüfen',
+  'auto.rowUnreachable': '{name} war gerade nicht erreichbar, deshalb wird für einige Minuten dies verwendet',
+  'auto.checkFailed': 'akouo konnte gerade nicht prüfen, was verfügbar ist.',
+  'auto.retry': 'Erneut versuchen',
+  'auto.translated': 'Gesprochenes wird ins Englische übersetzt. Deshalb wird jedes gesprochene Diktat, egal in welcher Sprache, vom Modell für Englisch bereinigt.',
   'history.cleanedBy': 'Bereinigt von {name}'
 }
 
@@ -218,7 +236,7 @@ export const pt: Partial = {
   'auto.scopeAny': 'Qualquer serviço que eu conectei',
   'auto.dictationOnly': 'Isto vale apenas para a limpeza do ditado. O resumo diário e o ditado silencioso mantêm as próprias configurações.',
   'auto.usualHint': 'Quando o Auto não tem nada melhor para um idioma, ele usa o seu serviço habitual: o marcado como “Em uso”.',
-  'auto.cloudUsual': 'O seu serviço habitual, {name}, não está neste computador. Se nenhum modelo deste computador der conta, a limpeza básica é usada e nada é enviado.',
+  'auto.cloudUsual': 'O seu serviço habitual, {name}, não está neste computador. Se nenhum modelo deste computador der conta, a limpeza básica é usada e o seu ditado não é enviado a nenhum serviço de limpeza.',
   'auto.switches': 'Serviços que o Auto pode escolher',
   'auto.switchesHint': 'Desative um serviço para o Auto não escolhê-lo. Se for o seu serviço habitual, ele continua sendo usado.',
   'auto.noServices': 'Ainda não há nenhum serviço com chave salva.',
@@ -244,6 +262,12 @@ export const pt: Partial = {
   'auto.rowBasic': 'nenhum modelo neste computador dá conta: a limpeza básica é usada',
   'auto.rowNothing': 'nada do que está conectado dá conta: a limpeza básica é usada',
   'auto.rowChecking': 'Verificando…',
+  'auto.rowMissing': '{model} não está instalado: a limpeza básica é usada',
+  'auto.rowFailed': 'não foi possível verificar agora',
+  'auto.rowUnreachable': 'Não foi possível conectar a {name} agora, então isto é usado por alguns minutos',
+  'auto.checkFailed': 'O akouo não conseguiu verificar agora o que está disponível.',
+  'auto.retry': 'Tentar de novo',
+  'auto.translated': 'A fala está sendo traduzida para o inglês, então o ditado falado em qualquer idioma é limpo pelo modelo do inglês.',
   'history.cleanedBy': 'Limpo por {name}'
 }
 
@@ -279,7 +303,7 @@ export const ja: Partial = {
   'auto.scopeAny': '接続済みのすべてのサービス',
   'auto.dictationOnly': 'これは音声入力の整形だけに適用されます。1 日の要約と無音の音声入力は、それぞれの設定のままです。',
   'auto.usualHint': 'ある言語でより適したものがない場合、自動はふだんのサービス（「使用中」のもの）を使います。',
-  'auto.cloudUsual': 'ふだんのサービス {name} は、このコンピュータ上にありません。このコンピュータ上のモデルで対応できない場合は、基本の整形を使い、何も送信しません。',
+  'auto.cloudUsual': 'ふだんのサービス {name} は、このコンピュータ上にありません。このコンピュータ上のモデルで対応できない場合は、基本の整形を使い、音声入力の内容は整形サービスに送信しません。',
   'auto.switches': '自動が選べるサービス',
   'auto.switchesHint': 'オフにしたサービスは自動で選ばれません。ふだんのサービスの場合は引き続き使われます。',
   'auto.noServices': 'キーを保存したサービスはまだありません。',
@@ -305,6 +329,12 @@ export const ja: Partial = {
   'auto.rowBasic': 'このコンピュータ上に対応できるモデルがありません：基本の整形を使います',
   'auto.rowNothing': '接続済みで対応できるものがありません：基本の整形を使います',
   'auto.rowChecking': '確認中…',
+  'auto.rowMissing': '{model} はインストールされていません：基本の整形を使います',
+  'auto.rowFailed': '今は確認できません',
+  'auto.rowUnreachable': '{name} に今つながらなかったため、数分間はこちらを使います',
+  'auto.checkFailed': '利用できるものを今は確認できませんでした。',
+  'auto.retry': 'もう一度試す',
+  'auto.translated': '話した内容は英語に翻訳されるため、どの言語で話しても英語用のモデルで整えます。',
   'history.cleanedBy': '{name} で整えました'
 }
 
@@ -340,7 +370,7 @@ export const zh: Partial = {
   'auto.scopeAny': '我连接的任何服务',
   'auto.dictationOnly': '此设置仅用于听写润色。每日总结和静音听写保留各自的设置。',
   'auto.usualHint': '当某种语言没有更合适的选择时，自动模式会使用你的常用服务（标为“使用中”的那个）。',
-  'auto.cloudUsual': '你的常用服务 {name} 不在本机上。如果本机上没有模型能完成，将使用基础清理，不会发送任何内容。',
+  'auto.cloudUsual': '你的常用服务 {name} 不在本机上。如果本机上没有模型能完成，将使用基础清理，你的听写内容不会发送给任何清理服务。',
   'auto.switches': '自动模式可选的服务',
   'auto.switchesHint': '关闭某项服务后，自动模式不会选择它。如果它是你的常用服务，仍会使用。',
   'auto.noServices': '还没有保存了密钥的服务。',
@@ -366,5 +396,11 @@ export const zh: Partial = {
   'auto.rowBasic': '本机上没有模型能完成：使用基础清理',
   'auto.rowNothing': '已连接的服务都无法完成：使用基础清理',
   'auto.rowChecking': '正在检查…',
+  'auto.rowMissing': '{model} 尚未安装：使用基础清理',
+  'auto.rowFailed': '暂时无法检查',
+  'auto.rowUnreachable': '刚才无法连接 {name}，接下来几分钟改用这一项',
+  'auto.checkFailed': 'akouo 暂时无法检查有哪些可用。',
+  'auto.retry': '重试',
+  'auto.translated': '语音会被翻译成英语，所以无论说哪种语言，听写都由英语对应的模型清理。',
   'history.cleanedBy': '由 {name} 润色'
 }

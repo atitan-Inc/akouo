@@ -8,8 +8,8 @@ vi.mock('../src/main/apple', () => ({
   appleStatus: async () => ({ available: apple.ready, reason: 'Apple Intelligence is turned off.' })
 }))
 
-import { chat, explainHttpError, rejectedParam, testProvider } from '../src/main/ai'
-import { currentAvailable, refreshAvailable } from '../src/main/available'
+import { chat, explainHttpError, rejectedParam, replyRoom, testProvider } from '../src/main/ai'
+import { currentAvailable, refreshAtLaunch, refreshAvailable, refreshIfStale } from '../src/main/available'
 import { normalizeLanguage } from '../src/main/transcribe/openai'
 import { SPOKEN_LANGUAGES } from '../src/shared/languages'
 import { withDefaults } from '../src/shared/defaults'
@@ -182,6 +182,46 @@ describe('one attempt at cleanup', () => {
     limit.mockRestore()
   })
 
+  it('gives Claude room for a long dictation, within limits', async () => {
+    expect(replyRoom('short')).toBe(2048)
+    expect(replyRoom('x'.repeat(3072))).toBe(2048)
+    expect(replyRoom('x'.repeat(10_001))).toBe(5513)
+    expect(replyRoom('x'.repeat(100_000))).toBe(16_000)
+    keys.anthropic = 'a'
+    const fetchMock = vi.fn(async () => ok({ content: [{ type: 'text', text: 'ok' }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const sentRoom = async (user: string) => {
+      await chat(settings, 'anthropic', 's', user)
+      return JSON.parse((fetchMock.mock.lastCall as unknown as [string, RequestInit])[1].body as string).max_tokens
+    }
+    expect(await sentRoom('a few words')).toBe(2048)
+    expect(await sentRoom('x'.repeat(20_000))).toBe(10_512)
+  })
+
+  it('never follows a server on this computer to another address', async () => {
+    keys.openai = 'o'
+    const fetchMock = vi.fn(async () => ok({ choices: [{ message: { content: 'ok' } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const options = () => (fetchMock.mock.lastCall as unknown as [string, RequestInit])[1]
+    await chat(settings, 'local', 's', 'u')
+    expect(options().redirect).toBe('error')
+    await chat(settings, 'custom', 's', 'u')
+    expect(options().redirect).toBe('error')
+    // A cloud service, or a server on another machine, keeps the normal behaviour.
+    await chat(settings, 'openai', 's', 'u')
+    expect('redirect' in options()).toBe(false)
+    const elsewhere = { ...settings, ai: { ...settings.ai, baseUrls: { local: 'http://192.168.1.5:11434/v1' } } }
+    await chat(elsewhere, 'local', 's', 'u')
+    expect('redirect' in options()).toBe(false)
+  })
+
+  it('says so plainly when a server on this computer tries to pass the request on', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') })
+    }))
+    await expect(chat(settings, 'local', 's', 'u')).rejects.toThrow('tried to pass the request on to another address')
+  })
+
   it('stops waiting for Apple Intelligence at the time limit', async () => {
     vi.useFakeTimers()
     apple.respond = () => new Promise<string>(() => {})
@@ -228,6 +268,61 @@ describe('what Auto can use right now', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     await refreshAvailable(where('any', remote))
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('never follows a server on this computer to another address when reading its list', async () => {
+    const fetchMock = vi.fn(async (url: string) => list(url))
+    vi.stubGlobal('fetch', fetchMock)
+    await refreshAvailable(where('device'))
+    const here = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(here.map((c) => c[1].redirect)).toEqual(['error', 'error'])
+    fetchMock.mockClear()
+    await refreshAvailable(where('any', remote))
+    const away = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(away).toHaveLength(2)
+    for (const c of away) expect('redirect' in c[1]).toBe(false)
+  })
+
+  it('knows the saved keys at once and keeps the last lists while the servers are asked again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => list(url)))
+    await refreshAvailable(where('device'))
+    keys.mistral = 'm'
+    const waiting: ((r: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => waiting.push(r))))
+    const slow = refreshAvailable(where('device'))
+    expect(currentAvailable()).toMatchObject({ keys: { mistral: true }, localModels: ['qwen3:8b'], customModels: ['aya'] })
+    // A server the scope no longer allows loses its old list at once.
+    const moved = refreshAvailable(where('device', { custom: remote.custom }))
+    expect(currentAvailable()).toMatchObject({ keys: { mistral: true }, localModels: ['qwen3:8b'], customModels: [] })
+    for (const answer of waiting) answer(ok({ data: [] }))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => list(url)))
+    await Promise.all([slow, moved, refreshAvailable(where('device'))])
+  })
+
+  it('reads again when a recording starts, only if AI cleanup is on and the last read is over 30 seconds old', async () => {
+    const fetchMock = vi.fn(async (url: string) => list(url))
+    vi.stubGlobal('fetch', fetchMock)
+    const ai = { ...where('device'), cleanupMode: 'ai' as const }
+    await refreshAvailable(ai, 1_000_000)
+    fetchMock.mockClear()
+    expect(refreshIfStale(ai, 1_000_000 + 30_000)).toBe(false)
+    expect(refreshIfStale({ ...ai, cleanupMode: 'basic' }, 1_000_000 + 90_000)).toBe(false)
+    expect(refreshIfStale({ ...ai, cleanupMode: 'off' }, 1_000_000 + 90_000)).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+    // It answers at once: the read goes on by itself and the dictation never waits for it.
+    expect(refreshIfStale(ai, 1_000_000 + 30_001)).toBe(true)
+    expect(refreshIfStale(ai, 1_000_000 + 30_002)).toBe(false) // one read at a time
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('reads when akouo opens only if AI cleanup is on', async () => {
+    const fetchMock = vi.fn(async (url: string) => list(url))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(refreshAtLaunch({ ...where('device'), cleanupMode: 'basic' })).toBe(false)
+    expect(refreshAtLaunch({ ...where('device'), cleanupMode: 'off' })).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(refreshAtLaunch({ ...where('device'), cleanupMode: 'ai' })).toBe(true)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
   })
 
   it('keeps the newest answer when an older read finishes late', async () => {

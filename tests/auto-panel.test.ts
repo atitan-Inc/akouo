@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { chooseAttempts, type Available } from '../src/shared/auto'
-import { autoRows, cleanedByParts, pinChoices, recentLanguages, usualLeavesComputer } from '../src/shared/autoRows'
+import { autoAnswer, chooseAttempts, type Available, type Skip } from '../src/shared/auto'
+import { autoRows, cleanedByParts, pinChoices, recentLanguages, switchChoices, usualLeavesComputer } from '../src/shared/autoRows'
 import { withDefaults } from '../src/shared/defaults'
 import type { Settings } from '../src/shared/types'
 import { makeT } from '../src/renderer/src/i18n'
@@ -15,10 +15,9 @@ function make(ai: Partial<Settings['ai']> = {}, auto: Partial<Settings['ai']['au
 }
 
 // The rows as the panel gets them: the picks are what the app would really try.
-function rows(settings: Settings, languages: string[], available: Available) {
-  const codes = [settings.spokenLanguage, ...languages]
-  const picks = Object.fromEntries(codes.map((l) => [l, chooseAttempts(settings, l, available)]))
-  return autoRows(settings, languages, picks, t, available)
+function rows(settings: Settings, languages: string[], available: Available, skip: Skip[] = []) {
+  const { picks, unreachable } = autoAnswer(settings, [settings.spokenLanguage, ...languages], available, skip)
+  return autoRows(settings, languages, picks, t, { available, unreachable })
 }
 
 describe('recentLanguages', () => {
@@ -62,9 +61,60 @@ describe('autoRows', () => {
   })
 
   it('says the usual service is used when nothing better is connected', () => {
-    const s = make({ provider: 'anthropic' }, { scope: 'any' }, { savedKeys: { anthropic: true } })
-    const [row] = rows(s, ['en'], { ...nothing, keys: { anthropic: true } })
-    expect(row.label).toBe('nothing better connected: uses Claude (your Claude account)')
+    const s = make({ provider: 'groq' }, { scope: 'any' }, { savedKeys: { groq: true } })
+    const [row] = rows(s, ['en'], { ...nothing, keys: { groq: true } })
+    expect(row.label).toBe('nothing better connected: uses Groq (your Groq account)')
+  })
+
+  it('simply names the usual service when it is Auto’s own first choice', () => {
+    const s = make({ provider: 'anthropic' }, { scope: 'any' }, { savedKeys: { anthropic: true, mistral: true } })
+    const keys = { ...nothing, keys: { anthropic: true, mistral: true } }
+    const [fr, hi, en] = rows(s, ['fr', 'hi', 'en'], keys)
+    expect(fr.label).toBe('Mistral (your Mistral account)')
+    expect(hi.label).toBe('Claude (your Claude account)')
+    expect(en.label).toBe('Claude (your Claude account)')
+    const here = rows(make({ models: { local: 'qwen3:8b' } }), ['en'], { ...nothing, localModels: ['qwen3:8b'] })
+    expect(here[0].label).toBe('Qwen (qwen3:8b) on this computer')
+  })
+
+  it('does not name a usual model that is not installed as used', () => {
+    const s = make({ models: { local: 'llama3.2' } }, {}, { spokenLanguage: 'hi' })
+    // Nothing on Hindi's list is installed either, so the usual model is all there is: and it is missing.
+    const [row] = rows(s, [], { ...nothing, localModels: ['phi4:latest'] })
+    expect(row.label).toBe('llama3.2 is not installed: the basic cleanup is used')
+    const [there] = rows(s, [], { ...nothing, localModels: ['phi4:latest', 'llama3.2:latest'] })
+    expect(there.label).toBe('nothing better connected: uses Llama (llama3.2) on this computer')
+  })
+
+  it('follows English for every language while speech is translated to English', () => {
+    const s = make({ provider: 'anthropic' }, { scope: 'any' }, { savedKeys: { anthropic: true, mistral: true }, translateToEnglish: true })
+    const keys = { ...nothing, keys: { anthropic: true, mistral: true } }
+    const labels = rows(s, ['fr', 'hi', 'en'], keys).map((r) => r.label)
+    expect(labels).toEqual(['Claude (your Claude account)', 'Claude (your Claude account)', 'Claude (your Claude account)'])
+    expect(t('auto.translated')).toMatch(/English/)
+  })
+
+  it('says when the first choice could not be reached, and what is used meanwhile', () => {
+    const s = make({ provider: 'anthropic' }, { scope: 'any' }, { savedKeys: { anthropic: true, mistral: true } })
+    const keys = { ...nothing, keys: { anthropic: true, mistral: true } }
+    const [fr, en] = rows(s, ['fr', 'en'], keys, [{ provider: 'mistral', model: 'mistral-small-latest' }])
+    expect(fr).toMatchObject({
+      label: 'Claude (your Claude account)',
+      note: 'Mistral could not be reached just now, so this is used for a few minutes'
+    })
+    expect(en.note).toBeUndefined()
+  })
+
+  it('says it could not check, rather than checking for ever', () => {
+    const [row] = autoRows(make(), ['en'], {}, t, { failed: true })
+    expect(row.label).toBe('couldn’t check right now')
+    expect(t('auto.checkFailed')).not.toBe('auto.checkFailed')
+    expect(t('auto.retry')).toBe('Try again')
+  })
+
+  it('is exact about what "only my computer" keeps back', () => {
+    expect(t('auto.cloudUsual', { name: 'Claude' })).toContain('your dictation is not sent to any cleanup service')
+    expect(t('auto.cloudUsual', { name: 'Claude' })).not.toMatch(/nothing is sent/i)
   })
 
   it('says basic cleanup is used when only this computer is allowed and the usual service is a cloud one', () => {
@@ -149,6 +199,32 @@ describe('pinChoices', () => {
   })
 })
 
+describe('switchChoices', () => {
+  const lists: Available = { ...nothing, customModels: ['my-model'] }
+
+  it('lists every connected service under "any"', () => {
+    const s = make({}, { scope: 'any', excluded: ['mistral'] }, { savedKeys: { anthropic: true, mistral: true } })
+    expect(switchChoices(s, lists)).toEqual([
+      { id: 'anthropic', name: 'Claude', on: true },
+      { id: 'mistral', name: 'Mistral', on: false },
+      { id: 'custom', name: 'Custom server', on: true }
+    ])
+  })
+
+  it('lets a server on this computer be switched back on under "only my computer"', () => {
+    const s = make({}, { excluded: ['custom', 'mistral'] }, { savedKeys: { anthropic: true, mistral: true } })
+    expect(switchChoices(s, lists)).toEqual([{ id: 'custom', name: 'Custom server', on: false }])
+    // Even while that server lists nothing.
+    expect(switchChoices(s, nothing)).toEqual([{ id: 'custom', name: 'Custom server', on: false }])
+    expect(switchChoices(s)).toEqual([{ id: 'custom', name: 'Custom server', on: false }])
+  })
+
+  it('never lists a service that is not on this computer under "only my computer"', () => {
+    const s = make({ baseUrls: { custom: 'https://models.example.com/v1' } }, { excluded: ['custom'] }, { savedKeys: { anthropic: true } })
+    expect(switchChoices(s, lists)).toEqual([])
+  })
+})
+
 describe('usualLeavesComputer', () => {
   it('is true for a cloud service and for a model that runs elsewhere', () => {
     expect(usualLeavesComputer(make({ provider: 'anthropic' }))).toBe(true)
@@ -161,5 +237,6 @@ describe('cleanedByParts', () => {
   it('gives the service name and the model, or only the name', () => {
     expect(cleanedByParts({ provider: 'mistral', model: 'mistral-small-latest' })).toEqual({ name: 'Mistral', model: 'mistral-small-latest' })
     expect(cleanedByParts({ provider: 'custom', model: '' })).toEqual({ name: 'Custom server', model: '' })
+    expect(cleanedByParts({ provider: 'apple', model: 'system' })).toEqual({ name: 'Apple Intelligence', model: '' })
   })
 })

@@ -3,7 +3,8 @@ vi.mock('../src/main/ai', () => ({ chat: vi.fn() }))
 vi.mock('../src/main/available', () => ({ currentAvailable: vi.fn(), refreshAvailable: vi.fn(async () => {}) }))
 import { chat } from '../src/main/ai'
 import { currentAvailable, refreshAvailable } from '../src/main/available'
-import { cleanup, needsAi, recleanup } from '../src/main/cleanup'
+import { cleanup, instructionsFor, likelyLanguage, needsAi, recleanup, warmInstructions } from '../src/main/cleanup'
+import { SKIP_MS, failedJustNow, forgetFailures, noteFailure } from '../src/main/failures'
 import { withDefaults } from '../src/shared/defaults'
 import type { Available } from '../src/shared/auto'
 import type { Settings } from '../src/shared/types'
@@ -12,6 +13,7 @@ const have = (patch: Partial<Available> = {}): Available => ({ keys: {}, appleRe
 
 beforeEach(() => {
   vi.mocked(chat).mockReset()
+  forgetFailures()
   vi.mocked(refreshAvailable).mockClear()
   vi.mocked(currentAvailable).mockReturnValue(have())
 })
@@ -90,6 +92,52 @@ describe('who cleans a dictation', () => {
     expect(refreshAvailable).not.toHaveBeenCalled()
   })
 
+  it('gives an Auto pick with nothing behind it the normal limit', async () => {
+    vi.mocked(currentAvailable).mockReturnValue(have({ localModels: ['qwen3:8b'] }))
+    vi.mocked(chat).mockResolvedValue(done)
+    // The usual service is a cloud one, which "only my computer" rules out: Auto's pick is the only attempt.
+    expect(await cleanup(settings({}, { scope: 'device' }), said, 'en')).toEqual({ text: done, by: { provider: 'local', model: 'qwen3:8b' } })
+    expect(vi.mocked(chat).mock.calls.map((c) => [c[1], c[4]])).toEqual([['local', { model: 'qwen3:8b' }]])
+  })
+
+  it('leaves a failed Auto pick alone for ten minutes, then tries it again', async () => {
+    withMistral()
+    vi.mocked(chat).mockRejectedValueOnce(new Error('Down.')).mockResolvedValue(done)
+    await cleanup(settings(), said, 'fr')
+    expect(failedJustNow()).toEqual([{ provider: 'mistral', model: 'mistral-small-latest' }])
+    vi.mocked(chat).mockClear()
+    // The next dictation goes straight to the usual service, with its normal limit.
+    expect(await cleanup(settings(), said, 'fr')).toEqual({ text: done, by: usualBy })
+    expect(vi.mocked(chat).mock.calls.map((c) => [c[1], c[4]])).toEqual([['anthropic', { model: 'claude-haiku-5-5' }]])
+
+    const start = Date.now()
+    expect(failedJustNow(start + SKIP_MS - 1000)).toHaveLength(1)
+    expect(failedJustNow(start + SKIP_MS + 1000)).toEqual([])
+    vi.mocked(chat).mockClear()
+    await cleanup(settings(), said, 'fr')
+    expect(vi.mocked(chat).mock.calls[0][1]).toBe('mistral')
+  })
+
+  it('remembers a cut-off or odd reply as a failure too, but never the usual service', async () => {
+    withMistral()
+    vi.mocked(chat).mockResolvedValueOnce('blah '.repeat(200)).mockRejectedValueOnce(new Error('Claude’s reply was cut off.'))
+    await cleanup(settings(), said, 'fr')
+    expect(failedJustNow()).toEqual([{ provider: 'mistral', model: 'mistral-small-latest' }])
+    // With Auto off nothing is remembered.
+    forgetFailures()
+    vi.mocked(chat).mockRejectedValue(new Error('Down.'))
+    await cleanup(settings({}, { on: false }), said, 'fr')
+    expect(failedJustNow()).toEqual([])
+  })
+
+  it('stays on this computer when the model there has just failed', async () => {
+    vi.mocked(currentAvailable).mockReturnValue(have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:8b'] }))
+    noteFailure({ provider: 'local', model: 'qwen3:8b' })
+    const result = await cleanup(settings({}, { scope: 'device' }), said, 'fr')
+    expect(chat).not.toHaveBeenCalled()
+    expect(result).toEqual({ text: basic, note: 'No model on this computer was available, so the basic cleanup was used.' })
+  })
+
   it('names the Auto pick when it did the work', async () => {
     withMistral()
     vi.mocked(chat).mockResolvedValue(done)
@@ -166,5 +214,55 @@ describe('who cleans a dictation', () => {
     expect(vi.mocked(chat).mock.lastCall?.[1]).toBe('mistral')
     expect(vi.mocked(chat).mock.lastCall?.[2]).toContain('German:')
     expect(vi.mocked(chat).mock.lastCall?.[2]).not.toContain('French:')
+  })
+})
+
+describe('warming up Apple Intelligence', () => {
+  const said = 'we should move the meeting to thursday'
+  const apple = (patch: Partial<Settings> = {}, auto: Partial<Settings['ai']['auto']> = {}, provider: Settings['ai']['provider'] = 'apple'): Settings => {
+    const base = withDefaults({ cleanupMode: 'ai' })
+    return { ...base, ...patch, ai: { ...base.ai, provider, auto: { ...base.ai.auto, ...auto } } }
+  }
+  const sent = async (settings: Settings, language: string) => {
+    vi.mocked(chat).mockResolvedValue('We should move the meeting to Thursday.')
+    await cleanup(settings, said, language)
+    return vi.mocked(chat).mock.lastCall?.[2]
+  }
+
+  it('warms with the very instructions cleanup then sends, for each language', async () => {
+    vi.mocked(currentAvailable).mockReturnValue(have({ appleReady: true }))
+    for (const language of ['fr', 'en', 'ja', 'sv']) {
+      const s = apple({ spokenLanguage: language })
+      expect(warmInstructions(s, 'de')).toBe(await sent(s, language))
+    }
+  })
+
+  it('uses the language of the last dictation when the setting is "Auto-detect"', async () => {
+    const s = apple({ spokenLanguage: 'auto' })
+    expect(likelyLanguage(s, 'fr')).toBe('fr')
+    expect(likelyLanguage(apple({ spokenLanguage: 'de' }), 'fr')).toBe('de')
+    expect(warmInstructions(s, 'fr')).toBe(await sent(s, 'fr'))
+    expect(warmInstructions(s, 'fr')).toContain('French:')
+    // What the setting alone would have warmed is not what cleanup sends for French.
+    expect(instructionsFor(s, s.spokenLanguage)).not.toBe(await sent(s, 'fr'))
+    // Nothing dictated yet: the instructions for an unknown language, which is what cleanup sends too.
+    expect(warmInstructions(s, '')).toBe(await sent(s, 'auto'))
+  })
+
+  it('warms for English when speech is translated to English', async () => {
+    const s = apple({ spokenLanguage: 'fr', translateToEnglish: true })
+    expect(warmInstructions(s, 'fr')).toBe(await sent(s, 'fr'))
+    expect(warmInstructions(s, 'fr')).not.toContain('French:')
+  })
+
+  it('warms only when Apple Intelligence would be asked first', () => {
+    vi.mocked(currentAvailable).mockReturnValue(have({ appleReady: true, localModels: ['qwen3:8b'] }))
+    expect(warmInstructions(apple({ cleanupMode: 'basic' }), 'en')).toBeNull()
+    expect(warmInstructions(apple({}, {}, 'openai'), 'en')).toBeNull()
+    // With Auto on, it is what Auto would pick for the language that counts.
+    const auto = apple({ spokenLanguage: 'en' }, { on: true, scope: 'device' }, 'openai')
+    expect(warmInstructions(auto, 'en')).toBeNull() // Qwen comes first for English
+    vi.mocked(currentAvailable).mockReturnValue(have({ appleReady: true }))
+    expect(warmInstructions(auto, 'en')).toBe(instructionsFor(auto, 'en'))
   })
 })

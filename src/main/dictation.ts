@@ -3,7 +3,8 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DictationState, HistoryEntry, StatusEvent } from '@shared/types'
-import { cleanup, cleanupPrompt } from './cleanup'
+import { refreshIfStale } from './available'
+import { cleanup, warmInstructions } from './cleanup'
 import { setCancelKey } from './hotkeys'
 import { pasteText } from './paste'
 import { addHistory, audioDir, getHistory, getSettings } from './store'
@@ -47,6 +48,15 @@ const MAX_RECORDING_MS = 10 * 60_000 // voice and signing stop by themselves aft
 const FRIENDLY_ERRORS: Record<string, string> = {
   ENGINE_MISSING: 'The akouo speech engine isn’t set up yet. Open akouo → Models to set it up.',
   MODEL_MISSING: 'The selected speech model is not downloaded. Open akouo → Models to download it.'
+}
+
+// The language of the last dictation that worked: the best guess at the next one when the
+// spoken-language setting is "Auto-detect". Kept in memory; first read from the newest History entry.
+let lastLanguage: string | null = null
+
+function lastSpoken(): string {
+  lastLanguage ??= getHistory().find((h) => !h.error && h.language && h.language !== 'auto')?.language ?? ''
+  return lastLanguage
 }
 
 export class Dictation {
@@ -133,8 +143,11 @@ export class Dictation {
     this.hooks.sendToRecorder('recorder:start', { microphoneId: s.microphoneId, playSounds: s.playSounds })
     setCancelKey(true, () => this.cancel())
     this.set('recording')
+    // A model server opened after akouo is noticed now, for the dictations that follow. Nothing waits for it.
+    refreshIfStale(s)
     // While you talk, load Apple's model so the cleanup is ready the moment you stop.
-    if (s.cleanupMode === 'ai' && s.ai.provider === 'apple') appleWarm(cleanupPrompt(s))
+    const warm = warmInstructions(s, lastSpoken())
+    if (warm) appleWarm(warm)
     // Never record forever if a key-up is missed.
     this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
   }
@@ -163,6 +176,7 @@ export class Dictation {
     this.hooks.sendToRecorder('recorder:startSigning', { cameraId: s.silent.cameraId, library })
     setCancelKey(true, () => this.cancel())
     this.set('recording')
+    refreshIfStale(s)
     this.safetyTimer = setTimeout(() => this.state === 'recording' && this.stop(), MAX_RECORDING_MS)
   }
 
@@ -252,6 +266,7 @@ export class Dictation {
       this.set('cleaning')
       const { text, note, by } = await cleanup(settings, result.text, result.language)
       const entry: HistoryEntry = { ...base, rawText: result.text, text, note, cleanupBy: by, language: result.language, processingMs: Date.now() - t0 }
+      if (result.language && result.language !== 'auto') lastLanguage = result.language
 
       // Paste into whatever app you were using (not into akouo's own window).
       if (settings.autoPaste && text && !this.hooks.isAppFocused()) {

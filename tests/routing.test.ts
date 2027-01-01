@@ -21,11 +21,21 @@ describe('the full routing table', () => {
     }
   })
 
-  it('can be satisfied on this computer, and ends with the general services', () => {
+  it('can be satisfied on this computer, and names every general service', () => {
     for (const [, list] of lists) {
       expect(list.some((c) => c.provider === 'local')).toBe(true)
-      expect(list.slice(-3).map((c) => c.provider)).toEqual(GENERAL)
+      for (const id of GENERAL) expect(list.map((c) => c.provider)).toContain(id)
     }
+  })
+
+  it('orders every list: services for the language, the general services, this computer, Apple Intelligence', () => {
+    const group = (p: AiProviderId) => (p === 'apple' ? 3 : p === 'local' || p === 'custom' ? 2 : GENERAL.includes(p) ? 1 : 0)
+    for (const [, list] of lists) {
+      const groups = list.map((c) => group(c.provider))
+      expect(groups).toEqual([...groups].sort((a, b) => a - b))
+      expect(list.filter((c) => group(c.provider) === 1).map((c) => c.provider)).toEqual(GENERAL)
+    }
+    expect(ROUTES.en.map((c) => c.provider)).toEqual(['anthropic', 'openai', 'gemini', 'local', 'local', 'apple'])
   })
 
   it('uses each service’s own model, and only confirmed open-source names', () => {
@@ -48,7 +58,8 @@ describe('the full routing table', () => {
     expect(cloud('fr').slice(0, 2)).toEqual(['mistral', 'cohere'])
     for (const code of ['de', 'es']) expect(ROUTES[code][0].provider).toBe('mistral')
     expect(ROUTES.ar[0].provider).toBe('cohere')
-    for (const code of ['en', 'sw', 'ha', 'id', 'vi', 'tr', 'ru']) expect(ROUTES[code][0].provider).toBe('local')
+    // Without a service of their own, the general services lead.
+    for (const code of ['en', 'sw', 'ha', 'id', 'vi', 'tr', 'ru']) expect(ROUTES[code][0].provider).toBe('anthropic')
   })
 })
 

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Attempt, Available } from '@shared/auto'
+import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
 import type { Frame, Library } from '@shared/signs/types'
@@ -52,7 +52,7 @@ const api = {
   },
   auto: {
     // What Auto mode can use right now, and what it would try for each of these languages.
-    available: (languages: string[]): Promise<{ available: Available; picks: Record<string, Attempt[]> }> =>
+    available: (languages: string[]): Promise<{ available: Available } & AutoAnswer> =>
       ipcRenderer.invoke('auto:available', languages)
   },
   history: {

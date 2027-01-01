@@ -256,3 +256,36 @@ by the owner installing that build on their Mac and restarting once.
 - The ranked lists themselves, within the rules above.
 - Whether the installed-model list is cached in memory or in settings.
 - The exact entitlements list, found by making the signed build pass its checks.
+
+## Changed after the final review
+
+Where these differ from the text above, these are what the app does.
+
+- **Order of each list.** Services made for the language, then the general services (Claude, ChatGPT,
+  Gemini), then models on the computer, then Apple Intelligence. Under "Any service I have connected"
+  a person wants the strongest model; under "Only models on my computer" the cloud entries are left
+  out, so the models on the computer lead.
+- **Which cloud model.** For a cloud service Auto asks the model the person chose for that service in
+  Connections, or the service's default when they chose none. A pin keeps the model it names.
+- **A language code without its own list** gets the default list, whatever the code. Only a blank
+  language or "Auto-detect" means no language is known.
+- **After a failure.** A service and model that Auto picked and that failed (an error, the time limit,
+  a cut-off or odd reply) is left out of Auto's choices for ten minutes, in memory only. The panel says
+  it could not be reached and shows what is used meanwhile. The usual service is never left out.
+  Saving a key or changing an AI setting gives everything a fresh try.
+- **Time limit.** Auto's pick gets 20 seconds only when the usual service is waiting behind it. When
+  it is the only attempt it gets the normal limit.
+- **Reading what is there.** Also when a recording starts, if AI cleanup is on and the last read is
+  more than 30 seconds old; the dictation never waits for it. When akouo opens, only if AI cleanup is on.
+- **Translate to English.** The panel asks with the language cleanup really goes by, so with that
+  setting on every spoken language shows the model for English, and the panel says so.
+- **On-device servers are never followed to another address**: a redirect from an address on this
+  computer is refused, for cleanup and for reading the list of models.
+- **Apple Intelligence is warmed with the instructions cleanup will send**: the spoken-language
+  setting, or the language of the last dictation when that is "Auto-detect"; English when speech is
+  translated to English.
+- **Long dictations with Claude.** The reply limit grows with the dictation (2,048 to 16,000 tokens).
+
+Known and left as they are: cleaning an entry again from History uses today's "translate to English"
+setting; an address on this computer that is tunnelled to another machine cannot be told apart from a
+local one; the daily summary, cloud speech-to-text and the webhook are outside Auto.
