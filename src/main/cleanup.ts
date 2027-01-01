@@ -135,7 +135,10 @@ export async function cleanup(settings: Settings, raw: string, language: string,
   return { text: basic, note }
 }
 
-// Cleans a History entry again from what was first said or signed.
-export function recleanup(settings: Settings, entry: Pick<HistoryEntry, 'rawText' | 'language' | 'engine'>): Promise<CleanupResult> {
-  return cleanup(settings, entry.rawText, entry.language, entry.engine === 'sign')
+// Cleans a History entry again from what was first said or signed. What was said about turning the
+// speech into text still holds, so that part of the note stays.
+export async function recleanup(settings: Settings, entry: Pick<HistoryEntry, 'rawText' | 'language' | 'engine' | 'speechNote'>): Promise<CleanupResult> {
+  const result = await cleanup(settings, entry.rawText, entry.language, entry.engine === 'sign')
+  const note = [entry.speechNote, result.note].filter(Boolean).join(' ')
+  return note ? { ...result, note } : result
 }

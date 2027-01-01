@@ -276,6 +276,7 @@ export class Dictation {
         rawText: result.text,
         text,
         note: [result.note, note].filter(Boolean).join(' ') || undefined,
+        speechNote: result.note,
         cleanupBy: by,
         language: result.language,
         processingMs: Date.now() - t0

@@ -9,7 +9,7 @@ vi.mock('node:fs', async (original) => ({ ...(await original<typeof import('node
 import { existsSync } from 'node:fs'
 import { AiError, chat } from '../src/main/ai'
 import { currentAvailable } from '../src/main/available'
-import { cleanup, warmInstructions } from '../src/main/cleanup'
+import { cleanup, recleanup, warmInstructions } from '../src/main/cleanup'
 import { failedJustNow, forgetFailures } from '../src/main/failures'
 import { transcribe } from '../src/main/transcribe'
 import { findEngineBinary, transcribeLocal } from '../src/main/transcribe/engine'
@@ -65,6 +65,36 @@ describe('choosing who cleans a dictation offline', () => {
 
   it('leaves out what has just failed', () => {
     expect(chooseAttempts(settings(), 'en', there, { offline: true, skip: [{ provider: 'local', model: 'qwen3:8b' }] })).toEqual([])
+  })
+})
+
+describe('the last resort offline', () => {
+  // German has no list entry for Llama or Phi, and Swedish none for Apple Intelligence.
+  const all = have({ appleReady: true, localModels: ['phi4:cloud', 'nomic-embed-text', 'llama3.2:1b', 'phi4'], customModels: ['olmo'] })
+  const own = (patch: Partial<Available> = {}, ai: Partial<Settings['ai']> = {}, language = 'sv') =>
+    chooseAttempts(settings({ models: { local: 'phi4' }, ...ai }), language, { ...all, ...patch }, { offline: true })
+  const local = (model: string, provider = 'local') => [{ provider, model, auto: true }]
+
+  it('takes the chosen model, then Apple Intelligence, then any installed one', () => {
+    expect(own()).toEqual(local('phi4'))
+    expect(own({}, { models: {} })).toEqual([{ provider: 'apple', model: 'system', auto: true }])
+    expect(own({ appleReady: false }, { models: {} })).toEqual(local('llama3.2:1b'))
+    expect(own({ appleReady: false, localModels: ['phi4:cloud'] })).toEqual(local('olmo', 'custom'))
+    expect(own({ appleReady: false, localModels: ['phi4:cloud'], customModels: ['x:cloud'] })).toEqual([])
+  })
+
+  it('never uses a server on another machine', () => {
+    const away = { local: 'http://192.168.1.5:11434/v1', custom: 'https://models.example.com/v1' }
+    expect(own({ appleReady: false }, { baseUrls: away })).toEqual([])
+  })
+
+  it('comes after the ranked list', () => {
+    expect(own({ localModels: ['phi4', 'qwen3:8b'] }, {}, 'de')).toEqual(local('qwen3:8b'))
+  })
+
+  it('is not used online', () => {
+    const s = settings({ models: { local: 'phi4' } }, { on: true, scope: 'device' })
+    expect(chooseAttempts(s, 'sv', all)).toEqual([])
   })
 })
 
@@ -144,6 +174,16 @@ describe('cleaning up offline', () => {
     expect(asked()).toEqual(['mistral', 'anthropic'])
     expect(result.note).toBeUndefined()
     expect(failedJustNow()).toHaveLength(1)
+  })
+
+  it('keeps the speech-to-text note when a dictation is cleaned again', async () => {
+    vi.mocked(chat).mockResolvedValue(done)
+    const speechNote = 'You were offline, so speech was turned into text on this computer.'
+    const entry = { rawText: said, language: 'en', engine: 'local' as const, speechNote }
+    expect((await recleanup(settings({ provider: 'local', models: { local: 'qwen3:8b' } }), entry)).note).toBe(speechNote)
+    expect((await recleanup(settings({}, {}, { cleanupMode: 'off' }), entry)).note).toBe(speechNote)
+    vi.mocked(chat).mockRejectedValue(new Error('Down.'))
+    expect((await recleanup(settings(), entry)).note).toBe(`${speechNote} Claude cleanup didn't run: Down. Basic cleanup was used instead.`)
   })
 
   it('warms Apple Intelligence when it is what will be asked offline', () => {

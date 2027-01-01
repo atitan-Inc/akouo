@@ -62,6 +62,9 @@ when the person has a capable model on their computer.
   the language, chosen by the same ranked lists Auto uses ("only my computer" rules: Apple
   Intelligence, or a model installed in Ollama or LM Studio on this computer). If none is available,
   the basic cleanup is used, as today.
+- As a last resort offline, when the ranked list names nothing on the computer, any model there is
+  used (the chosen local model, then Apple Intelligence, then the first installed one, never one that
+  runs remotely), and only with none is the basic cleanup used.
 - When a cloud attempt fails because the service could not be reached, the fallback attempt is the
   on-computer pick, ahead of any other cloud service.
 - Still at most two AI attempts per dictation.

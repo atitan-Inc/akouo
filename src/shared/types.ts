@@ -112,6 +112,7 @@ export interface HistoryEntry {
   audioPath?: string
   error?: string
   note?: string // e.g. why AI cleanup was skipped
+  speechNote?: string // the part of the note about speech-to-text, kept when cleaned again
   edited?: boolean // you corrected the text in History
 }
 

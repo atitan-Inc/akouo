@@ -127,7 +127,30 @@ export function chooseAttempts(settings: Settings, language: string, available: 
   const usual = usualAttempt(here)
   if (!settings.ai.auto.on && usual) return [usual]
   // An unknown language still gets a model on the computer, from the list for every other language.
-  return ranked(here, language, available, skip, DEFAULT_ROUTE)
+  const attempts = ranked(here, language, available, skip, DEFAULT_ROUTE)
+  if (attempts.length) return attempts
+  const any = lastResort(here, available, skip)
+  return any ? [any] : []
+}
+
+// Offline, when no list names anything there is: whatever model is on the computer. The person's own
+// open-source model, then Apple Intelligence, then the first installed one.
+function lastResort(settings: Settings, available: Available, skip: Skip[]): Attempt | null {
+  const own = settings.ai.models.local
+  const candidates: Candidate[] = [
+    ...(own ? [{ provider: 'local' as const, model: own }] : []),
+    { provider: 'apple', model: aiProvider('apple').defaultModel },
+    ...available.localModels.map((model) => ({ provider: 'local' as const, model })),
+    ...available.customModels.map((model) => ({ provider: 'custom' as const, model }))
+  ]
+  for (const candidate of candidates) {
+    // An embedding model can't clean up text.
+    if (/embed/i.test(candidate.model)) continue
+    // Only what is there, on this computer, not switched off and not just failed.
+    const found = usable(settings, candidate, available, true, skip)
+    if (found) return found
+  }
+  return null
 }
 
 function ranked(settings: Settings, language: string, available: Available, skip: Skip[], unknown: Candidate[] = []): Attempt[] {
