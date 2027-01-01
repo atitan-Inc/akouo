@@ -298,6 +298,7 @@ function DictationSection() {
                 onChange={(v) => update({ ai: { ...s.ai, auto: { ...s.ai.auto, on: v === 'auto' } } })}
               />
             </Row>
+            <p className="muted small">{t('offline.explain')}</p>
             {s.ai.auto.on && (
               <>
                 {s.ai.auto.scope !== 'any' && usualLeavesComputer(s) && <Notice kind="warn">{t('auto.cloudUsual', { name: p.name })}</Notice>}

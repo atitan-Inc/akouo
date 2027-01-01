@@ -37,6 +37,14 @@ describe('interface languages', () => {
     }
   })
 
+  it('has every offline string in all seven languages', () => {
+    const added = keys.filter((k) => k.startsWith('offline.'))
+    expect(added.length).toBeGreaterThan(5)
+    for (const [lang, table] of Object.entries(others)) {
+      for (const key of added) expect(table[key], `${lang} is missing ${key}`).toBeTruthy()
+    }
+  })
+
   it('never promises that nothing at all is sent', () => {
     const phrases: Record<string, RegExp> = { en: /nothing is sent/i, es: /no se envía nada/i, fr: /rien n’est envoyé/i, de: /nichts gesendet/i, pt: /nada é enviado/i, ja: /何も送信しません/, zh: /不会发送任何内容/ }
     for (const [lang, table] of Object.entries({ en, ...others })) expect(table['auto.cloudUsual']).not.toMatch(phrases[lang])

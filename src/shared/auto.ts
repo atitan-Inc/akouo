@@ -1,7 +1,7 @@
 // Auto mode: picks which AI model cleans up a dictation, from the language spoken and what the person has.
 // Nothing here calls a service; it only returns what to try, in order.
 import { aiProvider, urlFor, type AiProviderId } from './providers'
-import { routeFor, type Candidate } from './routing'
+import { DEFAULT_ROUTE, routeFor, type Candidate } from './routing'
 import type { Settings } from './types'
 
 export interface Available {
@@ -110,20 +110,39 @@ function sameModel(a: Attempt, b: Attempt): boolean {
   return a.provider === b.provider && fullName(a.provider, a.model) === fullName(b.provider, b.model)
 }
 
+export interface ChooseOptions {
+  offline?: boolean // no cloud service can be reached: only what is on this computer
+  skip?: Skip[] // what Auto should leave out for now
+}
+
 // What to try for one dictation, in order: at most two attempts. Empty means basic cleanup.
-// `skip` lists what Auto should leave out for now; the usual service is never left out.
-export function chooseAttempts(settings: Settings, language: string, available: Available, skip: Skip[] = []): Attempt[] {
+// The usual service is never left out because it failed. The last argument may be just the skip list.
+export function chooseAttempts(settings: Settings, language: string, available: Available, options: Skip[] | ChooseOptions = {}): Attempt[] {
+  const { offline = false, skip = [] } = Array.isArray(options) ? { skip: options } : options
+  if (!offline) return ranked(settings, language, available, skip)
+
+  // Offline is "only models on my computer", with Auto, for this one dictation.
+  const here: Settings = { ...settings, ai: { ...settings.ai, auto: { ...settings.ai.auto, on: true, scope: 'device' } } }
+  // With Auto off, a usual service that is already on this computer carries on as it does online.
+  const usual = usualAttempt(here)
+  if (!settings.ai.auto.on && usual) return [usual]
+  // An unknown language still gets a model on the computer, from the list for every other language.
+  return ranked(here, language, available, skip, DEFAULT_ROUTE)
+}
+
+function ranked(settings: Settings, language: string, available: Available, skip: Skip[], unknown: Candidate[] = []): Attempt[] {
   const usual = usualAttempt(settings)
   const fallback = usual ? [usual] : []
   if (!settings.ai.auto.on) return fallback
 
   const code = language.split('-')[0].toLowerCase()
-  const ranked = routeFor(code)
-  if (!ranked.length) return fallback
+  const route = routeFor(code)
+  const candidates = route.length ? route : unknown
+  if (!candidates.length) return fallback
 
   const pin = Object.hasOwn(settings.ai.auto.pins, code) ? settings.ai.auto.pins[code] : undefined
   let pick = pin ? usable(settings, pin, available, true, skip) : null
-  for (const candidate of ranked) {
+  for (const candidate of candidates) {
     if (pick) break
     pick = usable(settings, candidate, available, false, skip)
   }

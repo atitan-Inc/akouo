@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { SPOKEN_LANGUAGES } from '@shared/languages'
-import { explainHttpError, joinUrl } from '../ai'
+import { AiError, explainHttpError, joinUrl, timedOut } from '../ai'
 import type { TranscribeOptions, TranscribeResult } from './index'
 
 // Works with any OpenAI-style speech-to-text service: a cloud one with your own key (OpenAI, Groq)
@@ -31,7 +31,7 @@ export async function transcribeOpenAICompatible(
       signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000)
     })
   } catch (e) {
-    throw new Error(`Couldn't reach ${service} for transcription. Check your connection. (${(e as Error).message})`)
+    throw new AiError(`Couldn't reach ${service} for transcription. Check your connection. (${(e as Error).message})`, undefined, !timedOut(e))
   }
   if (!res.ok) throw new Error(explainHttpError(service, res.status, await res.text()))
   const data = (await res.json()) as { text?: string; language?: string }

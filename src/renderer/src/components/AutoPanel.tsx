@@ -30,6 +30,7 @@ export function AutoPanel() {
         onChange={(v) => setAuto({ on: v === 'auto' })}
       />
       {auto.on && <AutoDetails setAuto={setAuto} />}
+      <p className="muted small">{t('offline.explain')}</p>
     </div>
   )
 }

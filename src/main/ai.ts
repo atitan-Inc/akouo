@@ -5,7 +5,8 @@ import { appleRespond, appleStatus } from './apple'
 import { getSecret } from './store'
 
 export class AiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  // `unreachable`: the service could not be reached at all, as opposed to answering with an error.
+  constructor(message: string, readonly status?: number, readonly unreachable?: boolean) {
     super(message)
   }
 }
@@ -34,6 +35,8 @@ export function stayHere(url: string): { redirect: 'error' } | Record<string, ne
   return isLoopback(url) ? { redirect: 'error' } : {}
 }
 
+export const timedOut = (e: unknown): boolean => ['TimeoutError', 'AbortError'].includes((e as Error)?.name)
+
 function networkError(service: string, url: string, e: unknown): AiError {
   const local = /localhost|127\.0\.0\.1/.test(url)
   if (isLoopback(url) && /redirect/i.test(`${(e as Error)?.message} ${((e as Error)?.cause as Error)?.message}`))
@@ -41,7 +44,9 @@ function networkError(service: string, url: string, e: unknown): AiError {
   return new AiError(
     local
       ? `Couldn't reach ${service} at ${url}. Make sure the app (for example Ollama or LM Studio) is open.`
-      : `Couldn't reach ${service}. Check your internet connection. (${(e as Error).message})`
+      : `Couldn't reach ${service}. Check your internet connection. (${(e as Error).message})`,
+    undefined,
+    !timedOut(e) // a slow answer is not a missing network
   )
 }
 

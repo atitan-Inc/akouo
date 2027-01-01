@@ -10,6 +10,8 @@ import { pasteText } from './paste'
 import { addHistory, audioDir, getHistory, getSettings } from './store'
 import { transcribe } from './transcribe'
 import { lipRead } from './lipread'
+import { systemOnline } from './online'
+import { say } from './say'
 import { saveSample } from './learn'
 import { basicCleanup } from '@shared/text'
 import { isSilentCommand } from '@shared/keys'
@@ -112,6 +114,8 @@ export class Dictation {
     if (!s.silent.enabled) return
     const allowed = canSilent()
     if (!allowed.ok) return this.refuse(allowed.message)
+    // Said before anything is mouthed: no model on the computer reads lips.
+    if (!systemOnline()) return this.refuse(say(s.uiLanguage, 'offline.silent'))
     this.silent = true
     this.signing = false
     this.hooks.showOverlay()
@@ -265,7 +269,17 @@ export class Dictation {
       }
       this.set('cleaning')
       const { text, note, by } = await cleanup(settings, result.text, result.language)
-      const entry: HistoryEntry = { ...base, rawText: result.text, text, note, cleanupBy: by, language: result.language, processingMs: Date.now() - t0 }
+      const entry: HistoryEntry = {
+        ...base,
+        // The computer may have stood in for the cloud speech service.
+        ...(result.localModel ? { engine: 'local' as const, model: result.localModel } : {}),
+        rawText: result.text,
+        text,
+        note: [result.note, note].filter(Boolean).join(' ') || undefined,
+        cleanupBy: by,
+        language: result.language,
+        processingMs: Date.now() - t0
+      }
       if (result.language && result.language !== 'auto') lastLanguage = result.language
 
       // Paste into whatever app you were using (not into akouo's own window).

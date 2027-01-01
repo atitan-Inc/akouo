@@ -306,3 +306,38 @@ describe('the routing table', () => {
     expect(tried).toBeGreaterThan(0)
   })
 })
+
+describe('the routing table offline', () => {
+  it('never leaves the computer, with Auto on or off and under either scope', () => {
+    const cloud = AI_PROVIDERS.map((p) => p.id).filter((id) => !['apple', 'local', 'custom'].includes(id))
+    const installed = ['qwen3:cloud', 'qwen3:8b', 'mistral:latest-cloud']
+    const addresses = [{}, { local: 'http://192.168.1.5:11434/v1', custom: 'https://models.example.com/v1' }]
+    const ownModels = [{}, { local: 'qwen3:cloud', custom: 'mistral:latest-cloud' }]
+    const usuals: AiProviderId[] = ['apple', 'local', 'custom', 'anthropic', 'mistral']
+    const keys = Object.fromEntries(cloud.map((id) => [id, true]))
+    let tried = 0
+    for (const [baseUrls, models] of addresses.flatMap((a) => ownModels.map((m) => [a, m] as const))) {
+      for (const provider of usuals) {
+        for (const on of [true, false]) {
+          for (const scope of ['any', 'device'] as const) {
+            for (const language of [...Object.keys(ROUTES), 'sv', 'xx', 'auto']) {
+              const s = settings({ provider, baseUrls, models }, { on, scope, pins: { [language]: { provider: 'openai', model: 'x' } } })
+              const there = have({ keys, appleReady: true, localModels: installed, customModels: installed })
+              const first = chooseAttempts(s, language, there, { offline: true })
+              for (const skip of [[], first.slice(0, 1), first]) {
+                const attempts = chooseAttempts(s, language, there, { offline: true, skip })
+                expect(attempts.length).toBeLessThanOrEqual(2)
+                for (const a of attempts) {
+                  expect(onDevice(s, a.provider)).toBe(true)
+                  expect(a.model).not.toMatch(/cloud/)
+                  tried++
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(0)
+  })
+})

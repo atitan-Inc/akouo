@@ -185,6 +185,12 @@ export const en = {
   'auto.retry': 'Try again',
   'auto.translated': 'Speech is being translated into English, so dictation spoken in any language is cleaned up by the model for English.',
   'history.cleanedBy': 'Cleaned by {name}',
+  'offline.explain': 'Offline, akouo cleans up with a model on this computer, or uses the basic cleanup if there is none.',
+  'offline.cleaned': 'You were offline, so {model} on this computer cleaned this up.',
+  'offline.cleanedUnreached': 'akouo couldn’t reach {name}, so {model} on this computer cleaned this up.',
+  'offline.transcribed': 'You were offline, so speech was turned into text on this computer.',
+  'offline.transcribedUnreached': 'akouo couldn’t reach {name}, so speech was turned into text on this computer.',
+  'offline.silent': 'Silent dictation needs the internet, and you are offline.',
 
   'set.title': 'Settings',
   'set.general': 'General',
