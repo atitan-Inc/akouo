@@ -12,6 +12,7 @@ import shutil
 import tomllib
 from pathlib import Path
 
+from . import files
 from .licences import allowed, from_youtube, licence_class
 
 
@@ -110,14 +111,17 @@ def download(video: dict, raw: Path) -> bool:
     if subs:
         subs[0].rename(folder / "captions.vtt")
     labels = {"written": "captions", "automatic": "automatic captions", "none": "speech"}[video["captions"]]
-    (folder / "meta.json").write_text(json.dumps({**video, "labels": labels}, ensure_ascii=False, indent=2))
+    files.write(folder / "meta.json", json.dumps({**video, "labels": labels}, ensure_ascii=False, indent=2))
     return True
 
 
-def take_folder(source: dict, raw: Path) -> int:
-    """Copies your own videos into raw/ with the licence you gave. <name>.vtt captions beside a video are optional."""
+def take_folder(source: dict, raw: Path, only: str | None = None) -> int:
+    """Copies your own videos into raw/ with the licence you gave. <name>.vtt captions beside a video are optional.
+    With `only`, takes just the video with that name (without .mp4)."""
     n = 0
     for video in sorted(Path(source["path"]).expanduser().glob("*.mp4")):
+        if only is not None and video.stem != only:
+            continue
         subs = video.with_suffix(".vtt")
         vid = f"{source['name']}-{video.stem}"
         folder = raw / vid
@@ -128,6 +132,6 @@ def take_folder(source: dict, raw: Path) -> int:
             shutil.copyfile(subs, folder / "captions.vtt")
         meta = {"id": vid, "title": video.stem, "channel": source.get("speaker", source["name"]), "licence": source["licence"],
                 "language": source["language"], "source": source["name"], "labels": "captions" if subs.exists() else "speech"}
-        (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+        files.write(folder / "meta.json", json.dumps(meta, ensure_ascii=False, indent=2))
         n += 1
     return n

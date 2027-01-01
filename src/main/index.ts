@@ -7,6 +7,9 @@ import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } fro
 import { practicePool, wordsWrong } from '@shared/practice'
 import { lipRead } from './lipread'
 import { recleanup } from './cleanup'
+import { refreshAtLaunch, refreshAvailable } from './available'
+import { failedJustNow, forgetFailures } from './failures'
+import { autoAnswer } from '@shared/auto'
 import { explainHttpError, joinUrl, testProvider } from './ai'
 import { appleStatus, stopApple } from './apple'
 import { sttProvider, type AiProviderId } from '@shared/providers'
@@ -34,6 +37,9 @@ import { modelPath, engineBinary } from './transcribe'
 import { engineVersion } from './transcribe/engine'
 import { OFFICIAL, accountState, canSilent, checkout, onAccountChange, openPortal, recordUsage, refreshPlan, signInStart, signInVerify, signOut, startPlanChecks } from './billing'
 import { mcpStatus, resetMcpToken, restartMcp, startMcp, stopMcp } from './mcp'
+import { applyUpdateSetting, checkNow, downloadNow, restartToUpdate, startUpdates, updateStatus } from './updates'
+import { systemOnline } from './online'
+import { say } from './say'
 
 // Lets the floating pill find your face, so silent dictation records a close-up of your mouth.
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
@@ -121,7 +127,7 @@ function showMain() {
 const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
-    updateTray(e.state === 'recording', e.signing)
+    updateTray(e.state === 'recording', !!e.signing)
   },
   showOverlay: () => {
     if (hideTimer) clearTimeout(hideTimer)
@@ -204,18 +210,38 @@ function trayIcon(recording: boolean) {
   return existsSync(file) ? nativeImage.createFromPath(file).resize({ width: 20, height: 20 }) : nativeImage.createEmpty()
 }
 
-function updateTray(recording = false, signing = false) {
+// What the tray last showed, so it can be drawn again when an update becomes ready.
+let trayRecording = false
+let traySigning = false
+
+function updateTray(recording = trayRecording, signing = traySigning) {
+  trayRecording = recording
+  traySigning = signing
   if (!tray) return
+  const updateReady = updateStatus().state.kind === 'ready'
   tray.setImage(trayIcon(recording))
   tray.setToolTip(!recording ? 'akouo' : signing ? 'akouo — signing…' : 'akouo — listening…')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: recording ? 'Stop dictation' : 'Start dictation', click: () => dictation.toggleFromButton() },
       { type: 'separator' },
+      // Only there when an update is downloaded and waiting.
+      ...(updateReady ? [{ label: say(getSettings().uiLanguage, 'updates.tray'), click: restartFromTray }] : []),
       { label: 'Open akouo', click: showMain },
       { label: 'Quit', click: () => app.quit() }
     ])
   )
+}
+
+// "Update ready: restart akouo" in the tray. A refusal is explained in akouo's window.
+function restartFromTray() {
+  const answer = restartToUpdate()
+  if (answer.ok) return
+  // Open akouo and say why there, in the notice at the top of the window.
+  showMain()
+  const tell = () => mainWindow?.webContents.send('updates:refused', answer.reason)
+  if (mainWindow?.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', tell)
+  else tell()
 }
 
 // ---------- IPC ----------
@@ -228,7 +254,13 @@ function registerIpc() {
     if (next.silent.share && (!wasSharing || !next.silent.shareSince)) next = updateSettings({ silent: { ...next.silent, shareSince: Date.now() } })
     if (wasSharing && !next.silent.share) dropQueue()
     const hotkeys = registerHotkeys(next)
+    // Keys, server addresses and Auto's own settings all live here. Turning AI cleanup on needs the read too.
+    if ('ai' in patch) forgetFailures()
+    if ('ai' in patch || patch.cleanupMode === 'ai') void refreshAvailable(next)
     if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
+    if ('autoUpdate' in patch) applyUpdateSetting(next)
+    // The tray's update line is written in the app's language.
+    if ('uiLanguage' in patch) updateTray()
     if ('mcp' in patch) {
       if (next.mcp.enabled) restartMcp()
       else stopMcp()
@@ -238,7 +270,17 @@ function registerIpc() {
   })
   ipcMain.handle('secret:set', (_e, name: KeyName, value: string) => {
     setSecret(name, value)
+    forgetFailures()
+    void refreshAvailable(getSettings())
     return getSettings()
+  })
+  // For the Connections page: what is there to use, and what Auto would try for each language.
+  ipcMain.handle('auto:available', async (_e, languages: string[]) => {
+    const available = await refreshAvailable(getSettings())
+    const settings = getSettings()
+    const asked = Array.isArray(languages) ? languages.filter((l) => typeof l === 'string') : []
+    // The same question cleanup asks, so the panel shows what a dictation would really get.
+    return { available, ...autoAnswer(settings, asked, available, failedJustNow(), !systemOnline()) }
   })
 
   ipcMain.handle('history:list', () => getHistory())
@@ -274,8 +316,8 @@ function registerIpc() {
   ipcMain.handle('history:recleanup', async (_e, id: string) => {
     const entry = getHistory().find((h) => h.id === id)
     if (!entry || !entry.rawText) return entry
-    const { text, note } = await recleanup(getSettings(), entry)
-    return updateHistory(id, { text, note, cleanup: getSettings().cleanupMode })
+    const { text, note, by } = await recleanup(getSettings(), entry)
+    return updateHistory(id, { text, note, cleanupBy: by, cleanup: getSettings().cleanupMode })
   })
   ipcMain.handle('stats:get', () => getStats())
   ipcMain.handle('summary:state', (_e, day?: string) => summaryState(day))
@@ -335,6 +377,11 @@ function registerIpc() {
   ipcMain.handle('app:silentShortcutOk', () => silentShortcutOk())
   ipcMain.handle('app:signingShortcutOk', () => signingShortcutOk())
   ipcMain.handle('app:buildInfo', () => ({ version: app.getVersion(), official: OFFICIAL }))
+  // Updates
+  ipcMain.handle('updates:state', () => updateStatus())
+  ipcMain.handle('updates:check', () => checkNow())
+  ipcMain.handle('updates:download', () => downloadNow())
+  ipcMain.handle('updates:restart', () => restartToUpdate())
   // Account and plan
   ipcMain.handle('account:state', () => accountState())
   ipcMain.handle('account:signInStart', (_e, email: string) => signInStart(String(email)))
@@ -446,11 +493,28 @@ app.whenReady().then(async () => {
   onHotkeyStatus((s) => broadcast('hotkeys:changed', s))
   const settings = getSettings()
   registerHotkeys(settings)
+  refreshAtLaunch(settings)
   onAccountChange((a) => broadcast('account:changed', a))
   if (getSettings().silent.share && !getSettings().silent.shareSince) updateSettings({ silent: { ...getSettings().silent, shareSince: Date.now() } })
   startSharing()
   startPlanChecks()
   startMcp()
+  startUpdates({
+    official: OFFICIAL,
+    macSigned: import.meta.env.MAIN_VITE_AKOUO_MAC_SIGNED === '1',
+    settings: getSettings,
+    dictationState: () => dictation.current,
+    modelDownloading: () => listModels().some((m) => m.downloading),
+    isOnline: systemOnline,
+    onChange: (status) => {
+      broadcast('updates:changed', status)
+      updateTray()
+    },
+    allowQuit: () => {
+      quitting = true
+    }
+  })
+  updateTray()
 })
 
 app.on('activate', showMain)

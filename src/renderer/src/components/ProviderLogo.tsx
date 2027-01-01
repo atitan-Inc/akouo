@@ -15,7 +15,8 @@ import xai from '../assets/logos/xai.png'
 // Logos for each AI service. Their trademarks belong to their owners and only identify the service.
 const LOGOS: Record<string, string> = {
   anthropic, apple, deepseek, gemini, groq, mistral, openai, openrouter, perplexity, qwen, xai,
-  local: ollama
+  local: ollama,
+  alibaba: qwen
 }
 // Logos that are already a filled tile (shown edge to edge instead of on a white badge).
 const FULL_BLEED = new Set(['apple'])

@@ -5,6 +5,7 @@ import { AI_PROVIDERS, aiProvider } from '@shared/providers'
 import { SILENT_MODELS, silentModel } from '@shared/silentModels'
 import { useT } from '../i18n'
 import { useApp } from '../state'
+import { usualLeavesComputer } from '@shared/autoRows'
 import { HoldKeyPicker, ShortcutInput } from '../components/KeyInputs'
 import { CameraSelect } from '../components/CameraSelect'
 import { Icon } from '../components/Icon'
@@ -14,6 +15,7 @@ import { McpSection } from '../components/McpPanel'
 import { PRIVACY_URL, TERMS_URL, TRAINING_URL } from '@shared/terms'
 import { Practice } from '../components/Practice'
 import { SigningSection } from '../components/Signing'
+import { UpdateRows } from '../components/Updates'
 
 export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'signing' | 'mcp' | 'account' | 'billing' | 'privacy'
 
@@ -222,6 +224,7 @@ function SystemSection() {
           <Toggle checked={s.showOverlay} onChange={(showOverlay) => update({ showOverlay })} />
         </Row>
       </Group>
+      <UpdateRows />
       <Group title="Sound">
         <Row label={t('set.sounds')}>
           <Toggle checked={s.playSounds} onChange={(playSounds) => update({ playSounds })} />
@@ -284,6 +287,31 @@ function DictationSection() {
               Add it in Connections
             </button>
           </Notice>
+        )}
+        {s.cleanupMode === 'ai' && (
+          <>
+            <Row label={t('auto.cleanWith')} hint={s.ai.auto.on ? `${t('auto.settingsHint')} ${t('auto.dictationOnly')}` : undefined}>
+              <Select
+                value={s.ai.auto.on ? 'auto' : 'one'}
+                options={[
+                  { value: 'one', label: t('auto.one') },
+                  { value: 'auto', label: t('auto.eachShort') }
+                ]}
+                onChange={(v) => update({ ai: { ...s.ai, auto: { ...s.ai.auto, on: v === 'auto' } } })}
+              />
+            </Row>
+            <p className="muted small">{t('offline.explain')}</p>
+            {s.ai.auto.on && (
+              <>
+                {s.ai.auto.scope !== 'any' && usualLeavesComputer(s) && <Notice kind="warn">{t('auto.cloudUsual', { name: p.name })}</Notice>}
+                <div className="button-row">
+                  <button className="link small" onClick={() => go('connections')}>
+                    {t('auto.openConnections')}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
         )}
         {s.cleanupMode === 'ai' && (
           <Row label="Model details" hint="Change the exact model or server, and test it.">

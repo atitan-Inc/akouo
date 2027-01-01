@@ -423,6 +423,10 @@ select {
 .terms-notice p { margin: 0; flex: 1 1 360px; }
 .terms-notice strong { color: var(--text); }
 .terms-notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Updates: the notice when one is ready, and Settings → System → Updates */
+.update-busy { color: var(--text); font-weight: 600; }
+.update-note { margin: 0; padding: 12px 0 14px; border-top: 1px solid var(--line); }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 /* Practice for silent dictation */
 .practice { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
 .practice-stage { display: flex; align-items: center; gap: 18px; }
@@ -446,3 +450,29 @@ select {
 .signing-letters { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; padding: 12px 0 16px; border-top: 1px solid var(--line); }
 .signing-letters button { height: 34px; border-radius: var(--radius-sm); border: 1px dashed var(--text-3); background: none; color: var(--text); font: 600 14px var(--font-brand); cursor: pointer; }
 .signing-letters button.taught { border: 1px solid var(--primary); background: var(--primary); color: var(--primary-fg); }
+
+/* Auto mode: the choice in Connections and what it would use for each language */
+.auto-panel { margin-top: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); container-type: inline-size; }
+.auto-panel > p { margin: 8px 0; }
+.auto-choice { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 0; }
+.auto-choice-label { flex: 0 0 120px; font-weight: 500; }
+.auto-options { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; }
+.auto-options label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+.auto-options input { accent-color: var(--primary); }
+.auto-switches { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.auto-services > p { margin: 8px 0 0; }
+.auto-rows { list-style: none; margin: 0 0 10px; padding: 0; }
+.auto-rows li { padding: 8px 0; border-top: 1px solid var(--line); }
+.auto-rows li:first-child { border-top: 0; }
+.auto-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
+.auto-language { font-weight: 500; }
+.auto-model { color: var(--text-2); overflow-wrap: anywhere; }
+.auto-model .chip { margin-left: 8px; }
+.auto-pin { display: block; }
+.auto-ignored { display: block; color: var(--warn); }
+.auto-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.auto-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg); }
+.auto-picker label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.auto-picker select { max-width: 260px; }
+@container (max-width: 480px) { .auto-row { grid-template-columns: minmax(0, 1fr) auto; } .auto-model { grid-row: 2; grid-column: 1 / -1; } }
+.entry-by { margin: 6px 0 0; }

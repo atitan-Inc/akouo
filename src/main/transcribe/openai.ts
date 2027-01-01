@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { explainHttpError, joinUrl } from '../ai'
+import { SPOKEN_LANGUAGES } from '@shared/languages'
+import { AiError, explainHttpError, joinUrl } from '../ai'
+import { networkFailed, unsendable } from '../network'
 import type { TranscribeOptions, TranscribeResult } from './index'
 
 // Works with any OpenAI-style speech-to-text service: a cloud one with your own key (OpenAI, Groq)
@@ -30,19 +32,25 @@ export async function transcribeOpenAICompatible(
       signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000)
     })
   } catch (e) {
-    throw new Error(`Couldn't reach ${service} for transcription. Check your connection. (${(e as Error).message})`)
+    const reason = unsendable(e)
+    if (reason) throw new Error(`Couldn't send the recording to ${service}. Check the address and API key in Connections. (${reason})`)
+    throw new AiError(`Couldn't reach ${service} for transcription. Check your connection. (${(e as Error).message})`, undefined, networkFailed(e))
   }
   if (!res.ok) throw new Error(explainHttpError(service, res.status, await res.text()))
   const data = (await res.json()) as { text?: string; language?: string }
   return { text: (data.text ?? '').trim(), language: normalizeLanguage(data.language) ?? opts.language }
 }
 
-// Some servers return "english" instead of "en".
+// Some servers return "english" instead of "en". The English name is the part in brackets, as in
+// "Svenska (Swedish)", or the whole name; two are listed only in their own language.
 const NAMES: Record<string, string> = {
-  english: 'en', spanish: 'es', french: 'fr', german: 'de', portuguese: 'pt', italian: 'it', japanese: 'ja',
-  chinese: 'zh', korean: 'ko', russian: 'ru', arabic: 'ar', hindi: 'hi', dutch: 'nl', turkish: 'tr', polish: 'pl'
+  ...Object.fromEntries(
+    SPOKEN_LANGUAGES.filter((l) => l.code !== 'auto').map((l) => [(l.name.match(/\((.+)\)/)?.[1] ?? l.name).toLowerCase(), l.code])
+  ),
+  indonesian: 'id',
+  maori: 'mi'
 }
-function normalizeLanguage(l?: string): string | undefined {
+export function normalizeLanguage(l?: string): string | undefined {
   if (!l) return undefined
   const k = l.toLowerCase()
   return NAMES[k] ?? (k.length <= 3 ? k : undefined)

@@ -1,9 +1,11 @@
+import type { AiProviderId } from './providers'
 import type { Settings } from './types'
 import { migratePushKey } from './keys'
 
 export const DEFAULT_SETTINGS: Settings = {
   uiLanguage: 'en',
   launchAtLogin: false,
+  autoUpdate: true,
   showOverlay: true,
   playSounds: true,
   theme: 'light',
@@ -30,7 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   signing: { enabled: false, hotkey: 'Control+Alt+S' },
 
   cleanupMode: 'basic',
-  ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '' },
+  ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '', auto: { on: false, scope: 'device', pins: {}, excluded: [] } },
   savedKeys: {},
 
   webhook: { enabled: false, url: '' },
@@ -47,6 +49,12 @@ export const DEFAULT_SETTINGS: Settings = {
   designVersion: 2
 }
 
+// Model names the services have since retired.
+const RETIRED_MODELS: Partial<Record<AiProviderId, string[]>> = {
+  deepseek: ['deepseek-chat', 'deepseek-reasoner'],
+  groq: ['llama-3.3-70b-versatile']
+}
+
 // Merge stored settings over defaults so new fields get sensible values after an upgrade.
 export function withDefaults(stored: Partial<Settings> | undefined): Settings {
   const s = (stored ?? {}) as Partial<Settings> & Record<string, unknown>
@@ -57,6 +65,11 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
     ai.provider = 'local'
     ai.baseUrls = { local: old.baseUrl }
     if (old.model) ai.models = { local: old.model }
+  }
+  // A saved model that no longer exists is forgotten, so the current default is used.
+  const models = { ...ai.models }
+  for (const [id, gone] of Object.entries(RETIRED_MODELS)) {
+    if (gone.includes(models[id as AiProviderId] ?? '')) delete models[id as AiProviderId]
   }
   // The first version kept cloud speech-to-text as a bare server address.
   const transcription = { ...DEFAULT_SETTINGS.transcription, ...(s.transcription ?? {}) }
@@ -84,7 +97,17 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
     ...DEFAULT_SETTINGS,
     ...(rest as Partial<Settings>),
     transcription,
-    ai: { ...ai, models: { ...ai.models }, baseUrls: { ...ai.baseUrls } },
+    ai: {
+      ...ai,
+      models,
+      baseUrls: { ...ai.baseUrls },
+      auto: {
+        ...DEFAULT_SETTINGS.ai.auto,
+        ...(s.ai?.auto ?? {}),
+        pins: { ...(s.ai?.auto?.pins ?? {}) },
+        excluded: [...(s.ai?.auto?.excluded ?? [])]
+      }
+    },
     savedKeys: {},
     webhook: { ...DEFAULT_SETTINGS.webhook, ...(s.webhook ?? {}) },
     mcp: { ...DEFAULT_SETTINGS.mcp, ...(s.mcp ?? {}) },

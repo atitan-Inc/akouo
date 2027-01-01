@@ -6,6 +6,7 @@ import { useT } from '../i18n'
 import { useApp } from '../state'
 import { Card, Notice, PageHeader, Toggle } from '../components/ui'
 import { ProviderLogo } from '../components/ProviderLogo'
+import { AutoPanel } from '../components/AutoPanel'
 
 export function Connections() {
   const t = useT()
@@ -119,6 +120,8 @@ function AiCard() {
         <div className="row-label">{t('conn.aiUse')}</div>
         <Toggle checked={aiOn} onChange={(on) => update({ cleanupMode: on ? 'ai' : 'basic' })} />
       </div>
+
+      {aiOn && <AutoPanel />}
 
       <div className="provider-group-title">{t('conn.groupPrivate')}</div>
       <div className="provider-grid">

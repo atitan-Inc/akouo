@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from . import media
+from . import files, media
 from .captions import Cue
 from .text import normalise, word_errors
 
@@ -64,7 +64,7 @@ def label_folder(raw: Path, model_name: str = "small", device: str = "auto", log
     for folder in todo:
         meta = json.loads((folder / "meta.json").read_text()) if (folder / "meta.json").exists() else {}
         words = listen(folder / "video.mp4", model, meta.get("language", "en"))
-        (folder / "heard.json").write_text(json.dumps({"model": model_name, "words": words}, ensure_ascii=False))
+        files.write(folder / "heard.json", json.dumps({"model": model_name, "words": words}, ensure_ascii=False))
         log(f"{folder.name}: heard {len(words)} words")
     return len(todo)
 

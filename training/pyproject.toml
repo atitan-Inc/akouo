@@ -7,24 +7,25 @@ license = "MIT"
 dependencies = [
   "numpy>=1.26",
   "opencv-python-headless>=4.9",
-  "mediapipe>=0.10.14",
+  "mediapipe==0.10.35",   # the version the app uses; from 1.0.0 on it sends usage data to Google
   "yt-dlp>=2025.1.1",
 ]
 
 [project.optional-dependencies]
 label = ["faster-whisper>=1.1"]   # writes the words for videos that have no captions
-train = ["torch>=2.4"]
-dev = ["pytest>=8"]
+train = ["torch>=2.4", "onnx>=1.16", "onnxruntime>=1.18", "pyarrow>=16"]   # needed by akouo-train
+dev = ["pytest>=8", "pandas>=2.2"]   # pandas only writes test files
 
 [project.scripts]
 akouo-lips = "akouo_lips.cli:main"
+akouo-train = "akouo_models.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["akouo_lips"]
+packages = ["akouo_lips", "akouo_models"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

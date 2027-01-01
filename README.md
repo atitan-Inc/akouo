@@ -22,6 +22,14 @@ akouo is aTitan's private voice dictation app. By default nothing leaves your co
 
 The installers aren't signed by Apple or Microsoft yet. On a Mac, the first time you open akouo, allow it in System Settings → Privacy & Security; on Windows, choose More info → Run anyway.
 
+### Updates
+
+The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The check sends no information about you or what you dictate; GitHub sees what any download shows (your computer's internet address), and the request can name the akouo version you have. Turn it off with **Settings → System → Update automatically** (in a copy that can only tell you about a new version, the switch reads **Check for new versions automatically**); with it off akouo does not check by itself. **Check now** is in the same place and still works.
+
+- **Windows:** updates install by themselves. The desktop shortcut is made when akouo is first installed; if you delete it, neither an update nor installing again puts it back.
+- **Mac:** updates install by themselves once the app is signed with an Apple Developer ID. Until then, akouo tells you a new version is out and opens the download page.
+- **A copy you build from this source** never checks for updates.
+
 ## Plans
 
 The downloadable app has a Free plan (2,000 words and 10 silent dictations a week), **Pro** ($4.99 a month billed yearly, or $7.49 monthly) and **Ultra** ($9.99 a month billed yearly, or $12.49 monthly). Upgrade in Settings → Plans and Billing.
@@ -75,7 +83,11 @@ Because each build is a new copy, macOS may ask again for **Microphone** and **A
 npm run dist:mac        # or dist:win / dist:linux
 ```
 
-Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. Before sharing widely, sign it with an Apple Developer ID (set `mac.identity` in `electron-builder.yml`) so Mac users don't see an "unidentified developer" warning. The Windows installer adds a desktop shortcut.
+**On a Mac without a Developer ID certificate, plain `npm run dist:mac` leaves the app unsigned, and macOS may refuse to open it:** use `npm run app:mac`, or run `npm run dist:mac -- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false`.
+
+Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. The Windows installer adds a desktop shortcut.
+
+A version tag also attaches the files the app reads to update itself: `latest-mac.yml`, `akouo-mac-apple-silicon.zip` and its `.blockmap` for the Mac, and `latest.yml` and `akouo-windows-setup.exe.blockmap` for Windows. The build stops if one is missing, or if the tag is not `v` + the version in `package.json`. Nothing is published from a build without a tag.
 
 ## How it works
 
@@ -99,7 +111,7 @@ Installers land in `dist/`. GitHub also builds the Mac installer on every push (
 | `src/renderer/` | The UI (React): Home, History, Dictionary, Models, Connections, Settings, and the recording pill (`overlay.tsx`, `recorder.ts`) |
 | `src/shared/` | Code used on both sides: settings, languages, model list, text cleanup, WAV encoding |
 | `tests/` | Unit tests (`npm test`) |
-| `training/` | Builds lip-reading training data for akouo's own silent dictation model, and the plan for training it ([read more](training/README.md)) |
+| `training/` | Builds training data and trains akouo's own lip-reading and fingerspelling models, by hand or every night ([read more](training/README.md)) |
 
 **Your data** lives in the app's data folder (Settings → Open data folder): `settings.json`, `history.json`, downloaded models, and `secrets.json` with any API keys, encrypted with your system keychain. Audio is deleted right after transcription unless you turn on **Keep audio recordings**.
 
@@ -123,7 +135,6 @@ npm run build      # production build into out/
 - Streaming transcription so words appear while you speak
 - Voice activity detection to trim silence before transcribing
 - Bundled speech engine builds for Windows and Linux installers
-- Auto-update via GitHub Releases
 
 ## License
 

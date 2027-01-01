@@ -4,10 +4,12 @@ import {
   basicCleanup,
   buildCleanupPrompt,
   countWords,
+  DEFAULT_CLEANUP_PROMPT,
   removeFillers,
   sanitizeModelOutput,
   stripNoise
 } from '../src/shared/text'
+import { languageRules } from '../src/shared/routing'
 
 describe('basic cleanup', () => {
   it('removes English fillers and fixes capitals', () => {
@@ -55,6 +57,33 @@ describe('AI prompt', () => {
   })
   it('asks to translate when an output language is chosen', () => {
     expect(buildCleanupPrompt({ vocabulary: [], outputLanguage: 'ja' })).toContain('Japanese')
+  })
+  it('adds the rules for the language spoken, before the word list', () => {
+    const p = buildCleanupPrompt({ vocabulary: ['akouo'], outputLanguage: 'same', language: 'fr' })
+    expect(languageRules('fr')).not.toBe('')
+    expect(p).toContain(languageRules('fr'))
+    expect(p.indexOf(languageRules('fr'))).toBeLessThan(p.indexOf('Word list:'))
+  })
+  it('uses only the target language’s rules when translating', () => {
+    const p = buildCleanupPrompt({ vocabulary: [], outputLanguage: 'de', language: 'fr' })
+    expect(p).toContain(languageRules('de'))
+    expect(p).not.toContain(languageRules('fr'))
+  })
+  it('keeps Pidgin only when English is spoken and nothing is translated', () => {
+    const base = { vocabulary: [], language: 'en' }
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'same' })).toContain('Pidgin')
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'en' })).not.toContain('Pidgin')
+    expect(buildCleanupPrompt({ ...base, outputLanguage: 'same', translated: true })).not.toContain('Pidgin')
+  })
+  it('still adds the rules after the person’s own instructions', () => {
+    const p = buildCleanupPrompt({ customPrompt: 'Mine.', vocabulary: [], outputLanguage: 'same', language: 'es' })
+    expect(p).toContain(languageRules('es'))
+    expect(p.startsWith('Mine.')).toBe(true)
+  })
+  it('is unchanged when no language is known', () => {
+    const plain = `${DEFAULT_CLEANUP_PROMPT}\n\nWrite in whatever language the speaker used; never translate.`
+    expect(buildCleanupPrompt({ vocabulary: [], outputLanguage: 'same' })).toBe(plain)
+    expect(buildCleanupPrompt({ vocabulary: [], outputLanguage: 'same', language: 'auto' })).toBe(plain)
   })
   it('strips prefaces, quotes, tags and the nothing-said marker', () => {
     expect(sanitizeModelOutput('Here is the cleaned text: "Hello."')).toBe('Hello.')

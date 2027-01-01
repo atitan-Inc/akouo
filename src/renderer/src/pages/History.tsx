@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { HistoryEntry } from '@shared/types'
 import { languageName } from '@shared/languages'
 import { countWords } from '@shared/text'
+import { cleanedByParts } from '@shared/autoRows'
 import { useT } from '../i18n'
 import { useApp } from '../state'
 import { PageHeader, Select } from '../components/ui'
@@ -152,6 +153,7 @@ function HistoryItem({
     setTimeout(() => setCopied(false), 1200)
   }
   const time = new Date(entry.createdAt).toLocaleTimeString(settings.uiLanguage, { hour: 'numeric', minute: '2-digit' })
+  const by = !entry.error && entry.cleanupBy ? cleanedByParts(entry.cleanupBy) : null
 
   return (
     <article className={`entry card ${entry.error ? 'entry-error' : ''}`}>
@@ -221,6 +223,12 @@ function HistoryItem({
         </div>
       ) : (
         <p className="entry-text">{entry.error ?? entry.text}</p>
+      )}
+      {by && (
+        <p className="entry-by muted small">
+          {t('history.cleanedBy', { name: by.name })}
+          {by.model && ` · ${by.model}`}
+        </p>
       )}
       {learned.length > 0 && <p className="entry-learned small">{t('history.learned', { words: learned.join(', ') })}</p>}
       {entry.note && <p className="entry-note small">{entry.note}</p>}

@@ -11,6 +11,7 @@ their licenses. These notices must ship with any copy of the app.
 | React | User interface | MIT |
 | uiohook-napi | Hold-to-talk key and paste keystroke | MIT |
 | MediaPipe Tasks Vision 0.10.35 and its Hand Landmarker model (Google) | Finding hands for signing | Apache License 2.0 |
+| CMU Pronouncing Dictionary (Carnegie Mellon University) | Turning words into sounds while training lip reading. Not in the app | BSD-style, full text in training/akouo_models/data/cmudict.LICENSE |
 | DM Sans (via Fontsource) | Typeface | SIL Open Font License 1.1 |
 
 Service and model names and logos shown in Connections (Apple Intelligence, Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Qwen, Ollama, Groq, OpenRouter and others) belong

@@ -5,6 +5,8 @@ import { NOTHING_SAID } from '@shared/text'
 import { languageName } from '@shared/languages'
 import { getSecret } from './store'
 import { AiError, explainHttpError } from './ai'
+import { systemOnline, type IsOnline } from './online'
+import { say } from './say'
 import { sampleEvenly, silentModel } from '@shared/silentModels'
 
 // Silent dictation: the camera clip goes either to OpenAI's GPT-6.3 Astra, which reads the video with
@@ -53,7 +55,15 @@ const SPEED = {
   accurate: { effort: 'high', tier: undefined }
 } as const
 
-export async function lipRead(settings: Settings, videoPath: string, mime: string, ctx: LipReadContext = {}): Promise<string> {
+export async function lipRead(
+  settings: Settings,
+  videoPath: string,
+  mime: string,
+  ctx: LipReadContext = {},
+  isOnline: IsOnline = systemOnline
+): Promise<string> {
+  // No model on the computer reads lips.
+  if (!isOnline()) throw new AiError(say(settings.uiLanguage, 'offline.silent'))
   const model = silentModel(settings.silent.model)
   if (model.provider === 'anthropic') return lipReadClaude(settings, model.id, ctx)
   return lipReadAstra(settings, videoPath, mime, ctx)

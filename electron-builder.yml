@@ -18,6 +18,13 @@ extraResources:
     filter: ["**/*"]
 # uiohook-napi ships prebuilt binaries for every platform, so nothing needs compiling.
 npmRebuild: false
+# Where the app looks for newer versions: the releases of akouo's public GitHub repository.
+# The build only writes the files the updater reads (latest-mac.yml, latest.yml and the
+# .blockmap files); the GitHub workflow attaches them to a release, on a version tag only.
+publish:
+  provider: github
+  owner: caydencolasse
+  repo: akouo
 asarUnpack:
   - "**/node_modules/uiohook-napi/**"
 mac:
@@ -27,25 +34,39 @@ mac:
     - target: dmg
       # The bundled speech engine is built on an Apple silicon Mac, so the download is for M1 and later.
       arch: [arm64]
-  # "-" signs the app for this Mac only. To share it with other people, replace with your
-  # Apple "Developer ID Application" certificate name and turn on notarization.
-  identity: "-"
-  hardenedRuntime: false
+    # Updates on a Mac are installed from a .zip, so one is built beside the disk image.
+    - target: zip
+      arch: [arm64]
+  # A fixed name for the .zip too (the disk image sets its own name below).
+  artifactName: akouo-mac-apple-silicon.${ext}
+  # Signed with an Apple "Developer ID Application" certificate and notarized (checked by Apple).
+  # Without a certificate, the GitHub build and scripts/install-mac.sh switch these off and sign
+  # for this Mac only. See docs/signing-the-mac-app.md.
+  hardenedRuntime: true
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
+  notarize: true
   extendInfo:
     NSMicrophoneUsageDescription: akouo listens only while you dictate, and turns your speech into text on your computer.
     NSCameraUsageDescription: akouo uses the camera for silent dictation and signing, to read your lips or your hands.
+    NSAppleEventsUsageDescription: akouo asks System Events to press paste, so your words appear where you are typing.
     LSUIElement: false
 dmg:
   title: akouo
   # A fixed name, so the website's download link always points at the newest release.
   artifactName: akouo-mac-apple-silicon.dmg
+  # Updates come from the .zip. The disk image is stapled after the build, which changes the file,
+  # so it is left out of latest-mac.yml rather than listed with a checksum that no longer fits.
+  writeUpdateInfo: false
 win:
   target: [nsis]
   icon: resources/icon.png
 nsis:
   artifactName: akouo-windows-setup.exe
   oneClick: true
-  createDesktopShortcut: always
+  # Created when akouo is first installed. Not "always": that puts a deleted shortcut back each
+  # time the installer is run again by hand. (An automatic update leaves the desktop alone either way.)
+  createDesktopShortcut: true
   shortcutName: akouo
 linux:
   target: [AppImage, deb]

@@ -42,7 +42,9 @@ def model_path(cache: Path) -> Path:
     path = cache / "face_landmarker.task"
     if not path.exists():
         cache.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(MODEL_URL, path)
+        new = path.with_name(path.name + ".new")
+        urllib.request.urlretrieve(MODEL_URL, new)
+        new.replace(path)  # swapped in only when whole, so a lost connection can't leave half a model behind
     return path
 
 

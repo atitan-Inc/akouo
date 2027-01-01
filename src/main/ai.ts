@@ -1,10 +1,13 @@
-import { aiProvider, type AiProvider, type AiProviderId } from '@shared/providers'
+import { isLoopback } from '@shared/auto'
+import { aiProvider, urlFor, type AiProvider, type AiProviderId } from '@shared/providers'
 import type { Settings, TestResult } from '@shared/types'
 import { appleRespond, appleStatus } from './apple'
+import { networkFailed, unsendable } from './network'
 import { getSecret } from './store'
 
 export class AiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  // `unreachable`: the service could not be reached at all, as opposed to answering with an error.
+  constructor(message: string, readonly status?: number, readonly unreachable?: boolean) {
     super(message)
   }
 }
@@ -17,10 +20,6 @@ export function modelFor(settings: Settings, p: AiProvider): string {
   return settings.ai.models[p.id] || p.defaultModel
 }
 
-export function urlFor(settings: Settings, p: AiProvider): string {
-  return (p.editableUrl && settings.ai.baseUrls[p.id]) || p.baseUrl
-}
-
 // Turn a service's error reply into a sentence a person can act on.
 export function explainHttpError(service: string, status: number, body: string): string {
   if (status === 401 || status === 403) return `${service} rejected the API key. Check the key in Connections.`
@@ -31,18 +30,30 @@ export function explainHttpError(service: string, status: number, body: string):
   return `${service} returned an error (${status}): ${detail}`
 }
 
+// A server on this computer is never followed to another address: what was dictated must not be
+// forwarded somewhere else. Cloud services keep the normal behaviour.
+export function stayHere(url: string): { redirect: 'error' } | Record<string, never> {
+  return isLoopback(url) ? { redirect: 'error' } : {}
+}
+
 function networkError(service: string, url: string, e: unknown): AiError {
   const local = /localhost|127\.0\.0\.1/.test(url)
+  if (isLoopback(url) && /redirect/i.test(`${(e as Error)?.message} ${((e as Error)?.cause as Error)?.message}`))
+    return new AiError(`${service} at ${url} tried to pass the request on to another address, so akouo stopped. Nothing was sent there.`)
+  const reason = unsendable(e)
+  if (reason) return new AiError(`Couldn't send the request to ${service}. Check the address and API key in Connections. (${reason})`)
   return new AiError(
     local
       ? `Couldn't reach ${service} at ${url}. Make sure the app (for example Ollama or LM Studio) is open.`
-      : `Couldn't reach ${service}. Check your internet connection. (${(e as Error).message})`
+      : `Couldn't reach ${service}. Check your internet connection. (${(e as Error).message})`,
+    undefined,
+    networkFailed(e) // a slow answer is not a missing network
   )
 }
 
 // Settings some models refuse, remembered per service and model so each is only tried once.
-// The newest Claude and ChatGPT models reject `temperature`, so those two never get it;
-// other services do, unless they say they don't support it.
+// The newest Claude and ChatGPT models reject `temperature`, and Kimi accepts only its own value, so those
+// three never get it; other services do, unless they say they don't support it.
 const refused = new Map<string, Set<string>>()
 
 // Picks the parameter a 400 error complains about, if it is one we can simply leave out.
@@ -54,12 +65,18 @@ export function rejectedParam(errorBody: string): 'temperature' | 'max_tokens' |
   return null
 }
 
+// Claude must be told how long its reply may be. Cleaned text is about as long as what was said,
+// so the room grows with the dictation; a reply that is cut off counts as a failure.
+export function replyRoom(user: string): number {
+  return Math.min(16_000, Math.max(2048, Math.ceil(user.length / 2) + 512))
+}
+
 function buildBody(api: 'anthropic' | 'openai', providerId: string, model: string, system: string, user: string, skip: Set<string>) {
-  const sendTemperature = providerId !== 'anthropic' && providerId !== 'openai' && !skip.has('temperature')
+  const sendTemperature = providerId !== 'anthropic' && providerId !== 'openai' && providerId !== 'moonshot' && !skip.has('temperature')
   if (api === 'anthropic') {
     return {
       model,
-      max_tokens: 2048,
+      max_tokens: replyRoom(user),
       ...(sendTemperature ? { temperature: 0.1 } : {}),
       system,
       messages: [{ role: 'user', content: user }]
@@ -75,11 +92,40 @@ function buildBody(api: 'anthropic' | 'openai', providerId: string, model: strin
   }
 }
 
+// Gives up on a reply that takes longer than `ms`.
+function within(reply: Promise<string>, ms: number, service: string): Promise<string> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AiError(`${service} took too long.`)), ms)
+  })
+  return Promise.race([reply, late]).finally(() => clearTimeout(timer))
+}
+
+// Reads the reply. A connection lost part-way is a network failure like any other; a slow reply is not.
+async function readReply<T>(service: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (e) {
+    if (e instanceof SyntaxError) throw e // it all arrived, but it isn't what was expected
+    const slow = (e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError'
+    if (slow) throw new AiError(`${service} took too long.`)
+    throw new AiError(`The connection to ${service} dropped before the whole reply arrived.`, undefined, true)
+  }
+}
+
+export interface ChatOptions {
+  model?: string // instead of the model chosen in Connections
+  timeoutMs?: number // a limit for the whole attempt, instead of a minute per request
+}
+
 // One question, one answer. Used for cleanup, translation and the daily summary.
-export async function chat(settings: Settings, providerId: AiProviderId, system: string, user: string): Promise<string> {
+export async function chat(settings: Settings, providerId: AiProviderId, system: string, user: string, opts: ChatOptions = {}): Promise<string> {
   const p = aiProvider(providerId)
-  const model = modelFor(settings, p)
-  if (p.api === 'apple') return appleRespond(system, user)
+  const model = opts.model || modelFor(settings, p)
+  if (p.api === 'apple') {
+    const reply = appleRespond(system, user)
+    return opts.timeoutMs ? within(reply, opts.timeoutMs, p.name) : reply
+  }
 
   const key = getSecret(p.id)
   if (p.needsKey && !key) throw new AiError(`Add your ${p.name} API key in Connections first.`)
@@ -93,6 +139,8 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
   const memo = `${p.id}:${model}`
   const skip = refused.get(memo) ?? new Set<string>()
 
+  const limit = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : null
+
   for (let attempt = 0; attempt < 3; attempt++) {
     let res: Response
     try {
@@ -100,13 +148,15 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
         method: 'POST',
         headers,
         body: JSON.stringify(buildBody(api, p.id, model, system, user, skip)),
-        signal: AbortSignal.timeout(60_000)
+        signal: limit ?? AbortSignal.timeout(60_000),
+        ...stayHere(url)
       })
     } catch (e) {
       throw networkError(p.name, url, e)
     }
     if (!res.ok) {
-      const text = await res.text()
+      // The service has answered: an error reply stays one even if its words are lost.
+      const text = await res.text().catch(() => '')
       const param = res.status === 400 ? rejectedParam(text) : null
       if (param && param !== 'max_tokens' && !skip.has(param)) {
         // The model doesn't take this setting: leave it out and ask again.
@@ -116,11 +166,17 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
       }
       throw new AiError(explainHttpError(p.name, res.status, text), res.status)
     }
+    // Half a sentence is worse than none: a cut-off reply counts as a failed attempt.
+    const cutOff = () => new AiError(`${p.name}’s reply was cut off.`)
     if (api === 'anthropic') {
-      const data = (await res.json()) as { content?: { type: string; text?: string }[] }
+      const data = (await readReply(p.name, () => res.json())) as { content?: { type: string; text?: string }[]; stop_reason?: string }
+      if (data.stop_reason === 'max_tokens') throw cutOff()
       return (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
     }
-    const data = (await res.json()) as { choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[] }
+    const data = (await readReply(p.name, () => res.json())) as {
+      choices?: { finish_reason?: string; message?: { content?: string | { type?: string; text?: string }[] } }[]
+    }
+    if (data.choices?.[0]?.finish_reason === 'length') throw cutOff()
     const content = data.choices?.[0]?.message?.content
     return Array.isArray(content) ? content.map((c) => c.text ?? '').join('') : (content ?? '')
   }

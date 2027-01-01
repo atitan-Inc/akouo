@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from akouo_lips import akouo, collect, dataset
+from akouo_lips import akouo, collect, dataset, files
 from akouo_lips.score import score
 
 
@@ -21,9 +21,31 @@ def test_a_speaker_is_never_in_two_splits():
     assert {"train", "test"} <= set().union(*where.values())
 
 
-def test_your_own_clips_are_split_one_by_one():
-    parts = {dataset.split_of({**clip(i, "me", licence="own")}) for i in range(300)}
+def test_your_own_clips_are_split_by_sentence():
+    parts = {dataset.split_of(clip(i, "me", licence="own", text=f"sentence number {i}")) for i in range(300)}
     assert parts == {"train", "val", "test"}
+    # the same practice sentence, however it is written and however often it was recorded, is always in one part
+    for n in range(50):
+        assert len({dataset.split_of(clip(i, "me", licence="own", text=t)) for i, t in enumerate([f"Call number {n}.", f"call number {n}", f"CALL number {n}!"])}) == 1
+    assert dataset.split_of({**clip(1, "me", licence="own"), "text": ""}) in parts
+
+
+def test_a_line_cut_short_by_a_crash_costs_only_that_line(tmp_path: Path, capsys):
+    manifest = tmp_path / "manifest.jsonl"
+    files.append(manifest, [json.dumps(clip(1, "ann")), json.dumps(clip(2, "ann"))])
+    manifest.write_bytes(manifest.read_bytes()[:-20])
+    assert [c["id"] for c in dataset.load(manifest)] == ["v1_0"] and [c["id"] for c in dataset.load(manifest)] == ["v1_0"]
+    assert capsys.readouterr().out.count("left out 1 damaged line") == 1  # said once, not every time
+    files.append(manifest, [json.dumps(clip(3, "bob"))])  # does not stick to the damaged line
+    assert [c["id"] for c in dataset.load(manifest)] == ["v1_0", "v3_0"]
+
+
+def test_a_file_is_swapped_in_whole_or_not_at_all(tmp_path: Path, monkeypatch):
+    files.write(tmp_path / "a.json", "old")
+    monkeypatch.setattr(files.os, "fsync", lambda _: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        files.write(tmp_path / "a.json", "new and longer")
+    assert (tmp_path / "a.json").read_text() == "old"
 
 
 def test_stats_and_credits():
