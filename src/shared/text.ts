@@ -1,5 +1,6 @@
 import type { Replacement } from './types'
 import { languageName } from './languages'
+import { languageRules } from './routing'
 
 // Filler words per language, removed by "basic" cleanup. Only standalone fillers are removed,
 // never words that carry meaning (e.g. English "like" is left alone on purpose).
@@ -126,13 +127,20 @@ export function buildCleanupPrompt(opts: {
   customPrompt?: string
   vocabulary: string[]
   outputLanguage: string // 'same' or code
+  language?: string // code of the language spoken, if known
 }): string {
   const base = opts.customPrompt?.trim() || DEFAULT_CLEANUP_PROMPT
   const parts = [base]
-  if (opts.outputLanguage && opts.outputLanguage !== 'same' && opts.outputLanguage !== 'auto') {
+  const translating = opts.outputLanguage && opts.outputLanguage !== 'same' && opts.outputLanguage !== 'auto'
+  if (translating) {
     parts.push(`\nWrite the final text in ${languageName(opts.outputLanguage)}, translating it if the speaker used another language.`)
   } else {
     parts.push('\nWrite in whatever language the speaker used; never translate.')
+  }
+  // Translated text follows the rules of the language it ends up in.
+  const rules = languageRules(translating ? opts.outputLanguage : (opts.language ?? ''))
+  if (rules) {
+    parts.push(`\n${rules}`)
   }
   if (opts.vocabulary.length) {
     parts.push(`\nWord list: ${opts.vocabulary.join(', ')}`)

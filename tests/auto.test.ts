@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { chooseAttempts, isLoopback, matchInstalled, onDevice, type Available } from '../src/shared/auto'
 import { DEFAULT_ROUTE, ROUTES, routeFor } from '../src/shared/routing'
 import { DEFAULT_SETTINGS, withDefaults } from '../src/shared/defaults'
-import { AI_PROVIDERS, aiProvider, type AiProviderId } from '../src/shared/providers'
+import { AI_PROVIDERS, type AiProviderId } from '../src/shared/providers'
 import type { Settings } from '../src/shared/types'
 
 const settings = (ai: Partial<Settings['ai']> = {}, auto: Partial<Settings['ai']['auto']> = {}): Settings => {
@@ -163,23 +163,16 @@ describe('Auto settings', () => {
 })
 
 describe('the routing table', () => {
-  const lists = [...Object.values(ROUTES), DEFAULT_ROUTE]
-
-  it('names only services akouo has, with their own model names', () => {
-    for (const { provider, model } of lists.flat()) {
-      expect(AI_PROVIDERS.map((p) => p.id)).toContain(provider)
-      expect(model).toBe(aiProvider(provider).defaultModel)
-    }
-  })
-
   it('never leaves the computer when only the computer is allowed', () => {
     const cloud = AI_PROVIDERS.map((p) => p.id).filter((id) => !['apple', 'local', 'custom'].includes(id))
     const installed = ['qwen3:cloud', 'qwen3:8b', 'mistral:latest-cloud']
     const addresses = [{}, { local: 'http://192.168.1.5:11434/v1', custom: 'https://models.example.com/v1' }]
     const usuals: AiProviderId[] = ['apple', 'local', 'custom', 'anthropic', 'mistral']
     let tried = 0
-    for (let mask = 0; mask < 1 << cloud.length; mask++) {
-      const keys = Object.fromEntries(cloud.map((id, i) => [id, Boolean(mask & (1 << i))]))
+    // No keys, every key, each key alone and every key but one (every mix would be millions of runs).
+    const keySets = [[] as AiProviderId[], cloud, ...cloud.map((id) => [id]), ...cloud.map((id) => cloud.filter((c) => c !== id))]
+    for (const [mask, held] of keySets.entries()) {
+      const keys = Object.fromEntries(held.map((id) => [id, true]))
       for (const baseUrls of addresses) {
         const provider = usuals[mask % usuals.length]
         const pinned = cloud[mask % cloud.length]

@@ -41,8 +41,8 @@ function networkError(service: string, url: string, e: unknown): AiError {
 }
 
 // Settings some models refuse, remembered per service and model so each is only tried once.
-// The newest Claude and ChatGPT models reject `temperature`, so those two never get it;
-// other services do, unless they say they don't support it.
+// The newest Claude and ChatGPT models reject `temperature`, and Kimi accepts only its own value, so those
+// three never get it; other services do, unless they say they don't support it.
 const refused = new Map<string, Set<string>>()
 
 // Picks the parameter a 400 error complains about, if it is one we can simply leave out.
@@ -55,7 +55,7 @@ export function rejectedParam(errorBody: string): 'temperature' | 'max_tokens' |
 }
 
 function buildBody(api: 'anthropic' | 'openai', providerId: string, model: string, system: string, user: string, skip: Set<string>) {
-  const sendTemperature = providerId !== 'anthropic' && providerId !== 'openai' && !skip.has('temperature')
+  const sendTemperature = providerId !== 'anthropic' && providerId !== 'openai' && providerId !== 'moonshot' && !skip.has('temperature')
   if (api === 'anthropic') {
     return {
       model,

@@ -87,6 +87,16 @@ describe('model settings the newest models refuse', () => {
     }
   })
 
+  it('never sends temperature to Kimi, which only accepts its own', async () => {
+    keys.moonshot = 'm'
+    const fetchMock = vi.fn(async () => ok({ choices: [{ message: { content: 'Hi.' } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await chat(settings, 'moonshot', 's', 'u')
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.moonshot.ai/v1/chat/completions')
+    expect(JSON.parse(init.body as string)).not.toHaveProperty('temperature')
+  })
+
   it('leaves temperature out and asks again when another service refuses it', async () => {
     keys.gemini = 'g'
     const bodies: Record<string, unknown>[] = []

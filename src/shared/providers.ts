@@ -12,6 +12,12 @@ export type AiProviderId =
   | 'deepseek'
   | 'groq'
   | 'openrouter'
+  | 'sarvam'
+  | 'maritaca'
+  | 'cohere'
+  | 'moonshot'
+  | 'alibaba'
+  | 'plamo'
   | 'custom'
 
 export type ApiStyle = 'apple' | 'openai' | 'anthropic'
@@ -49,13 +55,13 @@ export const AI_PROVIDERS: AiProvider[] = [
     id: 'local',
     name: 'Open-source models',
     maker: 'Ollama · LM Studio',
-    blurb: 'Run Qwen, Llama, Gemma, Mistral, DeepSeek and others on your own computer with Ollama or LM Studio. Free and private.',
+    blurb: 'Run Qwen, Llama, Gemma, Mistral, DeepSeek, Aya and others on your own computer with Ollama or LM Studio. Free and private.',
     api: 'openai',
     baseUrl: 'http://localhost:11434/v1',
     editableUrl: true,
     needsKey: false,
     defaultModel: 'qwen3',
-    suggestedModels: ['qwen3', 'deepseek-r1', 'mistral', 'llama3.2', 'gemma3'],
+    suggestedModels: ['qwen3', 'deepseek-r1', 'mistral', 'llama3.2', 'gemma3', 'aya-expanse', 'command-r7b-arabic'],
     onDevice: true
   },
   {
@@ -111,7 +117,7 @@ export const AI_PROVIDERS: AiProvider[] = [
     needsKey: true,
     keyUrl: 'https://console.x.ai',
     defaultModel: 'grok-4.7',
-    suggestedModels: ['grok-4.7', 'grok-4.6'],
+    suggestedModels: ['grok-4.7'],
     onDevice: false
   },
   {
@@ -139,7 +145,7 @@ export const AI_PROVIDERS: AiProvider[] = [
     needsKey: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
     defaultModel: 'mistral-small-latest',
-    suggestedModels: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest'],
+    suggestedModels: ['mistral-small-latest', 'mistral-large-latest'],
     onDevice: false
   },
   {
@@ -152,22 +158,22 @@ export const AI_PROVIDERS: AiProvider[] = [
     editableUrl: false,
     needsKey: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
-    defaultModel: 'deepseek-chat',
-    suggestedModels: ['deepseek-chat', 'deepseek-reasoner'],
+    defaultModel: 'deepseek-flash',
+    suggestedModels: ['deepseek-flash', 'deepseek-v4-pro'],
     onDevice: false
   },
   {
     id: 'groq',
     name: 'Groq',
     maker: 'Groq',
-    blurb: 'Very fast hosted open-source models (Llama, Qwen and more). Has a free tier.',
+    blurb: 'Very fast hosted open-source models (gpt-oss, Qwen and more). Has a free tier.',
     api: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1',
     editableUrl: false,
     needsKey: true,
     keyUrl: 'https://console.groq.com/keys',
-    defaultModel: 'llama-3.3-70b-versatile',
-    suggestedModels: ['llama-3.3-70b-versatile'],
+    defaultModel: 'openai/gpt-oss-120b',
+    suggestedModels: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
     onDevice: false
   },
   {
@@ -182,6 +188,90 @@ export const AI_PROVIDERS: AiProvider[] = [
     keyUrl: 'https://openrouter.ai/keys',
     defaultModel: 'anthropic/claude-haiku-5-5',
     suggestedModels: ['anthropic/claude-haiku-5-5', 'openai/gpt-6-luna', 'google/gemini-flash-latest'],
+    onDevice: false
+  },
+  {
+    id: 'sarvam',
+    name: 'Sarvam',
+    maker: 'Sarvam AI',
+    blurb: 'Models built for India’s languages, with your own Sarvam API key.',
+    api: 'openai',
+    baseUrl: 'https://api.sarvam.ai/v2',
+    editableUrl: false,
+    needsKey: true,
+    keyUrl: 'https://indus.sarvam.ai/key-management',
+    defaultModel: 'sarvam-105b-conversations',
+    suggestedModels: ['sarvam-105b-conversations', 'sarvam-105b'],
+    onDevice: false
+  },
+  {
+    id: 'maritaca',
+    name: 'Maritaca',
+    maker: 'Maritaca AI',
+    blurb: 'Models built for Brazilian Portuguese, with your own Maritaca API key.',
+    api: 'openai',
+    baseUrl: 'https://chat.maritaca.ai/api',
+    editableUrl: false,
+    needsKey: true,
+    keyUrl: 'https://plataforma.maritaca.ai/chaves-de-api',
+    defaultModel: 'S5-nano',
+    suggestedModels: ['S5-nano', 'S5.1', 'S5'],
+    onDevice: false
+  },
+  {
+    id: 'cohere',
+    name: 'Cohere',
+    maker: 'Cohere',
+    blurb: 'Cohere’s Command models, strong in Arabic and French, with your own Cohere API key.',
+    api: 'openai',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    editableUrl: false,
+    needsKey: true,
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
+    defaultModel: 'command-a-plus-05-2026',
+    suggestedModels: ['command-a-plus-05-2026', 'command-a-03-2025', 'command-r7b-12-2024'],
+    onDevice: false
+  },
+  {
+    id: 'moonshot',
+    name: 'Kimi',
+    maker: 'Moonshot AI',
+    blurb: 'Kimi models with your own Moonshot API key. Needs a paid balance.',
+    api: 'openai',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    editableUrl: false,
+    needsKey: true,
+    keyUrl: 'https://platform.kimi.ai/console/api-keys',
+    defaultModel: 'kimi-k3.2-flash',
+    suggestedModels: ['kimi-k3.2-flash', 'kimi-k3.1-pro'],
+    onDevice: false
+  },
+  {
+    id: 'alibaba',
+    name: 'Qwen (Alibaba Cloud)',
+    maker: 'Alibaba',
+    blurb: 'Qwen models with your own Alibaba Cloud key. A key only works in the region it was made in: the address here is Singapore.',
+    api: 'openai',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    editableUrl: true,
+    needsKey: true,
+    keyUrl: 'https://modelstudio.console.alibabacloud.com/ap-southeast-1/settings/api-key',
+    defaultModel: 'qwen3.8-flash',
+    suggestedModels: ['qwen3.8-flash', 'qwen3.7-plus', 'qwen4-max'],
+    onDevice: false
+  },
+  {
+    id: 'plamo',
+    name: 'PLaMo',
+    maker: 'Preferred Networks',
+    blurb: 'Models built for Japanese, with your own PLaMo API key.',
+    api: 'openai',
+    baseUrl: 'https://api.platform.preferredai.jp/v1',
+    editableUrl: false,
+    needsKey: true,
+    keyUrl: 'https://console.platform.preferredai.jp/profile',
+    defaultModel: 'plamo-3.1-prime',
+    suggestedModels: ['plamo-3.1-prime'],
     onDevice: false
   },
   {
@@ -232,5 +322,7 @@ export const OPEN_MODELS: { id: string; name: string; maker: string; logo?: 'qwe
   { id: 'deepseek-r1', name: 'DeepSeek', maker: 'DeepSeek', logo: 'deepseek' },
   { id: 'mistral', name: 'Mistral', maker: 'Mistral AI', logo: 'mistral' },
   { id: 'llama3.2', name: 'Llama', maker: 'Meta' },
-  { id: 'gemma3', name: 'Gemma', maker: 'Google' }
+  { id: 'gemma3', name: 'Gemma', maker: 'Google' },
+  { id: 'aya-expanse', name: 'Aya Expanse', maker: 'Cohere' },
+  { id: 'command-r7b-arabic', name: 'Command R7B Arabic', maker: 'Cohere' }
 ]
