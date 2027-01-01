@@ -27,13 +27,17 @@ mac:
     - target: dmg
       # The bundled speech engine is built on an Apple silicon Mac, so the download is for M1 and later.
       arch: [arm64]
-  # "-" signs the app for this Mac only. To share it with other people, replace with your
-  # Apple "Developer ID Application" certificate name and turn on notarization.
-  identity: "-"
-  hardenedRuntime: false
+  # Signed with an Apple "Developer ID Application" certificate and notarized (checked by Apple).
+  # Without a certificate, the GitHub build and scripts/install-mac.sh switch these off and sign
+  # for this Mac only. See docs/signing-the-mac-app.md.
+  hardenedRuntime: true
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
+  notarize: true
   extendInfo:
     NSMicrophoneUsageDescription: akouo listens only while you dictate, and turns your speech into text on your computer.
     NSCameraUsageDescription: akouo uses the camera for silent dictation and signing, to read your lips or your hands.
+    NSAppleEventsUsageDescription: akouo asks System Events to press paste, so your words appear where you are typing.
     LSUIElement: false
 dmg:
   title: akouo
