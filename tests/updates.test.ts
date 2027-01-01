@@ -3,10 +3,12 @@ import {
   autoDownloads,
   canInstall,
   canRestartNow,
+  downloadedMeans,
   explainUpdateError,
   nextUpdateState,
   parseTestState,
   releaseUrl,
+  restartRefusal,
   updateWording,
   type UpdateContext,
   type UpdateState
@@ -115,13 +117,59 @@ describe('what each updater event does to the state', () => {
   it('keeps a failure quiet unless the person asked', () => {
     const before: UpdateState = { kind: 'none', checkedAt: NOW - 1000 }
     const error = { type: 'error', message: 'net::ERR_CONNECTION_RESET', online: true } as const
-    expect(nextUpdateState(before, error, quiet)).toEqual(before)
+    // Quiet means no error is shown. But "You have the newest version" is no longer known to be true.
+    expect(nextUpdateState(before, error, quiet)).toEqual({ kind: 'idle', message: 'failed', checkedAt: NOW - 1000 })
+    expect(nextUpdateState(idle, error, quiet)).toEqual({ kind: 'idle', message: 'failed' })
+    // A version already found still stands.
+    const found: UpdateState = { kind: 'notify-only', version: '0.3.0', checkedAt: NOW }
+    expect(nextUpdateState(found, error, quiet)).toEqual(found)
     expect(nextUpdateState({ kind: 'checking', checkedAt: NOW - 1000 }, error, asked)).toEqual({ kind: 'error', message: 'unreachable', checkedAt: NOW - 1000 })
   })
 
   it('offers the download again after one that failed quietly', () => {
     const downloading: UpdateState = { kind: 'downloading', version: '0.3.0', percent: 30, checkedAt: NOW }
     expect(nextUpdateState(downloading, { type: 'error', message: 'net::ERR_CONNECTION_RESET', online: true }, quiet)).toEqual({ kind: 'available', version: '0.3.0', checkedAt: NOW })
+  })
+})
+
+describe('a Mac: the file being here is not the update being ready', () => {
+  it('takes the library saying "downloaded" as ready everywhere but on a Mac', () => {
+    expect(downloadedMeans('win32', 'library')).toBe('ready')
+    expect(downloadedMeans('darwin', 'library')).toBe('fetched')
+    expect(downloadedMeans('darwin', 'system')).toBe('ready')
+    expect(downloadedMeans('win32', 'system')).toBe('nothing')
+  })
+
+  it('shows it as still downloading until the system has checked it', () => {
+    const downloading: UpdateState = { kind: 'downloading', version: '0.3.0', percent: 80, checkedAt: NOW }
+    const fetched = nextUpdateState(downloading, { type: 'fetched', version: '0.3.0' }, quiet)
+    expect(fetched).toEqual({ kind: 'downloading', version: '0.3.0', percent: 100, checkedAt: NOW })
+    expect(updateWording(fetched)).toEqual({ key: 'updates.state.finishing', vars: { version: '0.3.0' } })
+    expect(nextUpdateState(fetched, { type: 'downloaded', version: '0.3.0' }, quiet).kind).toBe('ready')
+  })
+
+  it('clears it when the system refuses the update', () => {
+    const fetched: UpdateState = { kind: 'downloading', version: '0.3.0', percent: 100, checkedAt: NOW }
+    const refused = { type: 'error', message: 'Code signature at URL file:///x did not pass validation', online: true } as const
+    expect(nextUpdateState(fetched, refused, quiet)).toEqual({ kind: 'available', version: '0.3.0', checkedAt: NOW })
+    expect(nextUpdateState(fetched, refused, asked)).toEqual({ kind: 'error', message: 'signature', checkedAt: NOW })
+  })
+})
+
+describe('whether akouo may quit to install right now', () => {
+  const fine = { ready: true, dictationState: 'idle', modelDownloading: false }
+  it('may when the update is ready and nothing is going on', () => {
+    expect(restartRefusal(fine)).toBeNull()
+  })
+  it('may not before the update is downloaded and checked', () => {
+    expect(restartRefusal({ ...fine, ready: false })).toBe('notReady')
+    expect(restartRefusal({ ...fine, ready: false, dictationState: 'recording' })).toBe('notReady')
+  })
+  it('may not while recording or processing', () => {
+    for (const dictationState of ['recording', 'transcribing', 'cleaning']) expect(restartRefusal({ ...fine, dictationState })).toBe('busy')
+  })
+  it('may not while a speech model is downloading', () => {
+    expect(restartRefusal({ ...fine, modelDownloading: true })).toBe('modelDownload')
   })
 })
 
@@ -153,6 +201,9 @@ describe('the words shown for each state', () => {
   const all: UpdateState[] = [
     { kind: 'idle' },
     { kind: 'idle', checkedAt: NOW },
+    { kind: 'idle', message: 'failed' },
+    { kind: 'idle', message: 'failed', checkedAt: NOW },
+    { kind: 'downloading', version: '0.3.0', percent: 100 },
     { kind: 'checking' },
     { kind: 'none', checkedAt: NOW },
     { kind: 'available', version: '0.3.0' },
@@ -180,6 +231,10 @@ describe('the words shown for each state', () => {
     expect(updateWording({ kind: 'idle' }).key).toBe('updates.state.notChecked')
     expect(updateWording({ kind: 'idle', checkedAt: NOW }).key).toBe('updates.state.upToDate')
     expect(updateWording({ kind: 'error', message: 'offline' }).key).toBe('updates.error.offline')
+    // After a check that failed quietly it does not claim to be up to date.
+    expect(updateWording({ kind: 'idle', message: 'failed', checkedAt: NOW }).key).toBe('updates.state.lastWorked')
+    expect(updateWording({ kind: 'idle', message: 'failed' }).key).toBe('updates.state.couldNot')
+    expect(en['updates.state.lastWorked']).not.toMatch(/newest/i)
     expect(updateWording({ kind: 'error', message: 'not one of ours' }).key).toBe('updates.error.unknown')
   })
 

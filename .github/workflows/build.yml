@@ -30,8 +30,21 @@ jobs:
       HAS_APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
       HAS_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID != '' }}
       HAS_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+      # A repository variable (not a secret), set to 'true' after the first signed release.
+      MAC_RELEASES_SIGNED: ${{ vars.MAC_RELEASES_SIGNED }}
     steps:
       - uses: actions/checkout@v4
+      # The app finds its updates by version. A tag that does not match package.json would publish
+      # a release the app cannot follow, so stop before building anything.
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but package.json says version $version. The tag must be v$version. Change the version in package.json (and package-lock.json), or tag again."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -59,6 +72,12 @@ jobs:
           if [ "$count" -eq 5 ]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           elif [ "$count" -eq 0 ]; then
+            # A signed app only accepts a signed update. Releasing an unsigned build after signed
+            # ones would leave every Mac unable to update, so a tagged build refuses to.
+            if [ "$MAC_RELEASES_SIGNED" = "true" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::This release would be an unsigned Mac build, but MAC_RELEASES_SIGNED is 'true': earlier releases were signed, and publishing an unsigned one would break updates for everyone on a Mac. Add the five signing secrets again (docs/signing-the-mac-app.md), then tag again."
+              exit 1
+            fi
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::No signing secrets are set, so the Mac app is signed for this Mac only. See docs/signing-the-mac-app.md."
           else
@@ -141,6 +160,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # The app finds its updates by version. A tag that does not match package.json would publish
+      # a release the app cannot follow, so stop before building anything.
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but package.json says version $version. The tag must be v$version. Change the version in package.json (and package-lock.json), or tag again."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22

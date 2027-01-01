@@ -3,7 +3,7 @@ import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
 import type { Frame, Library } from '@shared/signs/types'
-import type { RestartAnswer, UpdateStatus } from '@shared/updates'
+import type { RestartAnswer, RestartRefusal, UpdateStatus } from '@shared/updates'
 import type {
   AppleModelStatus,
   DictationState,
@@ -48,9 +48,11 @@ const api = {
     // "Check now". Resolves when the check is over, with where things are then.
     check: (): Promise<UpdateStatus> => ipcRenderer.invoke('updates:check'),
     download: (): Promise<UpdateStatus> => ipcRenderer.invoke('updates:download'),
-    // Refused ({ ok: false, reason: 'busy' }) while a dictation is being recorded or processed.
+    // Refused ({ ok: false, reason }) while a dictation or a model download is going on, or before the update is ready.
     restart: (): Promise<RestartAnswer> => ipcRenderer.invoke('updates:restart'),
-    onChange: (cb: (s: UpdateStatus) => void) => on('updates:changed', cb)
+    onChange: (cb: (s: UpdateStatus) => void) => on('updates:changed', cb),
+    // Restart was asked for from the tray menu and refused.
+    onRefused: (cb: (reason: RestartRefusal) => void) => on('updates:refused', cb)
   },
   settings: {
     get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),

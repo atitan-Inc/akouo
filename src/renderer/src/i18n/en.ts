@@ -223,6 +223,12 @@ export const en = {
   'updates.error.notPublished': 'The newest version is not ready to download yet. Try again later.',
   'updates.error.signature': 'akouo couldn’t confirm that the new version comes from akouo, so it was not installed.',
   'updates.error.unknown': 'Something went wrong while checking for a new version. Try again later.',
+  'updates.state.lastWorked': 'akouo couldn’t check for a new version just now. The last check that worked was {when}.',
+  'updates.state.couldNot': 'akouo couldn’t check for a new version just now. It tries again later.',
+  'updates.state.finishing': 'Getting version {version} ready…',
+  'updates.notReadyYet': 'akouo is still getting the update ready. Try again in a moment.',
+  'updates.busyModel': 'A speech model is still downloading. Restart when it has finished.',
+  'updates.privacy': 'Checking sends no information about you or what you dictate. GitHub sees this computer’s internet address, as with any download, and the request can name the akouo version you have.',
 
   'set.title': 'Settings',
   'set.general': 'General',

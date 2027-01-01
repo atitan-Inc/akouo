@@ -1,16 +1,17 @@
 // Automatic updates. The official app looks at the releases of akouo's public GitHub repository,
 // downloads a newer version in the background and installs it the next time akouo quits.
 // It never restarts akouo by itself. The rules and the wording are in src/shared/updates.ts.
-import { app, autoUpdater as systemUpdater } from 'electron'
+import { app, autoUpdater as systemUpdater, powerMonitor } from 'electron'
 import * as electronUpdater from 'electron-updater'
 import type { Settings } from '@shared/types'
 import {
   autoDownloads,
   canInstall,
-  canRestartNow,
+  downloadedMeans,
   explainUpdateError,
   nextUpdateState,
   parseTestState,
+  restartRefusal,
   type RestartAnswer,
   type UpdateAbility,
   type UpdateEvent,
@@ -20,12 +21,15 @@ import {
 
 const FIRST_CHECK_MS = 15_000 // after launch, once akouo has settled
 const CHECK_EVERY_MS = 6 * 60 * 60_000
+const BACK_ONLINE_EVERY_MS = 60_000 // how often to look whether the network is back, after a check skipped offline
+const TRIES_PER_VERSION = 2 // a version that fails to download is tried once more, then left until akouo is opened again
 
 export interface UpdateDeps {
   official: boolean // the downloadable app, not a copy built from source
   macSigned: boolean // the Mac build was signed with a Developer ID
   settings: () => Settings
   dictationState: () => string
+  modelDownloading: () => boolean // a speech model is being downloaded
   isOnline: () => boolean
   onChange: (status: UpdateStatus) => void // tell the windows and the tray
   // Called just before akouo quits to install, so its windows really close instead of hiding.
@@ -37,6 +41,14 @@ let can: UpdateAbility = 'never'
 let state: UpdateState = { kind: 'idle' }
 let active = false // this copy really checks: official, installed (not run from source), not a test
 let asked = false // the check or download going on was asked for by the person
+let testing = false // the state was forced from the environment, for a screenshot
+let lastTry = 0 // when akouo last asked GitHub, or would have had it been online
+let waitingForNetwork: NodeJS.Timeout | null = null
+const failures = new Map<string, number>() // downloads that failed, by version, since akouo was opened
+
+// A version that keeps failing (for example one the Mac refuses to accept) is not fetched again
+// and again: after the second failure it waits for the person, or for the next launch.
+const givenUpOn = (version: string | undefined) => !!version && (failures.get(version) ?? 0) >= TRIES_PER_VERSION
 
 export function updateStatus(): UpdateStatus {
   return { state, can, version: app.getVersion() }
@@ -53,7 +65,9 @@ function scrub(text: string): string {
 
 function apply(event: UpdateEvent) {
   if (!deps) return
-  const next = nextUpdateState(state, event, { can, autoUpdate: deps.settings().autoUpdate, asked, now: Date.now() })
+  const version = event.type === 'available' ? event.version : state.version
+  const autoUpdate = deps.settings().autoUpdate && !givenUpOn(version)
+  const next = nextUpdateState(state, event, { can, autoUpdate, asked, now: Date.now() })
   if (next === state) return
   state = next
   deps.onChange(updateStatus())
@@ -68,6 +82,8 @@ function failed(e: unknown) {
   const message = `${typeof code === 'string' ? `${code} ` : ''}${e instanceof Error ? e.message : String(e)}`
   const online = deps?.isOnline() ?? true
   log('failed:', explainUpdateError(message, online), scrub(message))
+  // Counted once per download: a Mac reports the same failure twice.
+  if (state.kind === 'downloading' && state.version) failures.set(state.version, (failures.get(state.version) ?? 0) + 1)
   apply({ type: 'error', message, online })
 }
 
@@ -77,8 +93,10 @@ export function startUpdates(d: UpdateDeps) {
 
   // For screenshots and tests: start in a given state and never touch the network. Read once from
   // the environment akouo was started with; nothing inside the app or on a web page can set it.
-  const test = parseTestState(process.env.AKOUO_TEST_UPDATE_STATE)
+  // The installed official app ignores it.
+  const test = !app.isPackaged || !d.official ? parseTestState(process.env.AKOUO_TEST_UPDATE_STATE) : null
   if (test) {
+    testing = true
     state = test
     const testCan = process.env.AKOUO_TEST_UPDATE_CAN
     if (testCan === 'install' || testCan === 'notify' || testCan === 'never') can = testCan
@@ -97,27 +115,48 @@ export function startUpdates(d: UpdateDeps) {
   u.allowDowngrade = false
   // The library adds a number it makes up for each install to every request (for releasing to a
   // share of people at a time, which akouo does not do), and the system adds the computer's
-  // language. Send the same fixed values for everyone instead, so the request carries nothing
-  // about the person or the computer.
+  // language. Send the same fixed values for everyone instead. What GitHub still sees is what any
+  // download shows (the computer's internet address) and, in some requests, the akouo version.
   u.requestHeaders = { 'x-user-staging-id': '0', 'accept-language': 'en' }
 
   u.on('checking-for-update', () => apply({ type: 'checking' }))
   u.on('update-available', (info) => {
     log('found', info.version)
+    // The library reads this right after telling us, so it can still be decided per version.
+    u.autoDownload = autoDownloads(can, d.settings().autoUpdate) && !givenUpOn(info.version)
     apply({ type: 'available', version: info.version })
   })
   u.on('update-not-available', () => apply({ type: 'not-available' }))
   u.on('download-progress', (p) => apply({ type: 'progress', percent: p.percent }))
+  // On a Mac the library says "downloaded" when it has the file, before the system has fetched it
+  // from the library and checked its signature. It is ready only when the system says so.
   u.on('update-downloaded', (info) => {
-    log('downloaded', info.version)
-    apply({ type: 'downloaded', version: info.version })
+    const means = downloadedMeans(process.platform, 'library')
+    log(means === 'ready' ? 'downloaded' : 'fetched, the system is checking it', info.version)
+    apply(means === 'ready' ? { type: 'downloaded', version: info.version } : { type: 'fetched', version: info.version })
   })
+  systemUpdater.on('update-downloaded', () => {
+    if (downloadedMeans(process.platform, 'system') !== 'ready' || state.kind !== 'downloading' || !state.version) return
+    log('downloaded and checked by the system', state.version)
+    apply({ type: 'downloaded', version: state.version })
+  })
+  // The system's own errors on a Mac arrive here too: the library passes them on.
   u.on('error', failed)
   // Closing the window normally only hides akouo. When it quits to install, let it close.
   systemUpdater.on('before-quit-for-update', () => deps?.allowQuit())
 
   setTimeout(() => void checkQuietly(), FIRST_CHECK_MS)
   setInterval(() => void checkQuietly(), CHECK_EVERY_MS)
+  // The six-hour timer does not count time asleep. On waking, check if the last one is that old,
+  // or if one was skipped because the computer was offline.
+  powerMonitor.on('resume', () => {
+    if (waitingForNetwork || Date.now() - lastTry >= CHECK_EVERY_MS) void checkQuietly()
+  })
+}
+
+function stopWaitingForNetwork() {
+  if (waitingForNetwork) clearInterval(waitingForNetwork)
+  waitingForNetwork = null
 }
 
 async function check() {
@@ -139,7 +178,13 @@ async function checkQuietly() {
   if (!active || !deps || asked) return
   if (can === 'install' && !deps.settings().autoUpdate) return
   if (state.kind === 'ready' || state.kind === 'downloading') return
-  if (!deps.isOnline()) return // nothing to try; the next check is in six hours
+  lastTry = Date.now()
+  if (!deps.isOnline()) {
+    // Nothing to try now. Look (without sending anything) for the network coming back, and check then.
+    waitingForNetwork ??= setInterval(() => deps?.isOnline() && void checkQuietly(), BACK_ONLINE_EVERY_MS)
+    return
+  }
+  stopWaitingForNetwork()
   await check()
 }
 
@@ -147,6 +192,7 @@ async function checkQuietly() {
 export async function checkNow(): Promise<UpdateStatus> {
   if (!active || !deps || asked || state.kind === 'ready' || state.kind === 'downloading') return updateStatus()
   asked = true
+  lastTry = Date.now()
   try {
     if (!deps.isOnline()) {
       apply({ type: 'checking' })
@@ -186,11 +232,19 @@ export function applyUpdateSetting(settings: Settings) {
   }
 }
 
-// "Restart to update". Refused while a dictation is being recorded or processed; akouo never
-// restarts unless the person asks here. Quitting normally installs the update too.
+// "Restart to update". Refused while a dictation is being recorded or processed, while a speech
+// model is downloading, and until the update is downloaded and checked. akouo never restarts
+// unless the person asks here, and when it does it quits at once: nothing is left waiting that
+// could quit akouo later by itself. Quitting normally installs the update too.
 export function restartToUpdate(): RestartAnswer {
-  if (!deps || !canRestartNow(deps.dictationState())) return { ok: false, reason: 'busy' }
-  if (!active || can !== 'install' || state.kind !== 'ready') return { ok: false, reason: 'notReady' }
+  if (!deps) return { ok: false, reason: 'notReady' }
+  const reason = restartRefusal({
+    ready: state.kind === 'ready' && (testing || (active && can === 'install')),
+    dictationState: deps.dictationState(),
+    modelDownloading: deps.modelDownloading()
+  })
+  if (reason) return { ok: false, reason }
+  if (testing) return { ok: false, reason: 'test' }
   log('restarting to install', state.version)
   // Install without showing the installer, then open akouo again.
   updater().quitAndInstall(true, true)

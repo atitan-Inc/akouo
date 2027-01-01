@@ -233,10 +233,15 @@ function updateTray(recording = trayRecording, signing = traySigning) {
   )
 }
 
-// "Update ready: restart akouo" in the tray. There is no window to answer in, so a refusal is a small dialog.
+// "Update ready: restart akouo" in the tray. A refusal is explained in akouo's window.
 function restartFromTray() {
   const answer = restartToUpdate()
-  if (!answer.ok && answer.reason === 'busy') void dialog.showMessageBox({ type: 'info', message: say(getSettings().uiLanguage, 'updates.busy') })
+  if (answer.ok) return
+  // Open akouo and say why there, in the notice at the top of the window.
+  showMain()
+  const tell = () => mainWindow?.webContents.send('updates:refused', answer.reason)
+  if (mainWindow?.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', tell)
+  else tell()
 }
 
 // ---------- IPC ----------
@@ -499,6 +504,7 @@ app.whenReady().then(async () => {
     macSigned: import.meta.env.MAIN_VITE_AKOUO_MAC_SIGNED === '1',
     settings: getSettings,
     dictationState: () => dictation.current,
+    modelDownloading: () => listModels().some((m) => m.downloading),
     isOnline: systemOnline,
     onChange: (status) => {
       broadcast('updates:changed', status)

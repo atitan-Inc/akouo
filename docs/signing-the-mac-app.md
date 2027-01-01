@@ -133,6 +133,19 @@ before that only say that a new version is out and open the download page. **The
 release has to be installed by hand** (download the disk image and drag akouo to Applications, as
 usual); every release after it arrives by itself.
 
+## 8. After your first signed release: lock it in
+
+A signed akouo only accepts an update that is signed the same way. If a later release were built
+without the secrets (say they were deleted by mistake), every Mac would stop updating. Set this
+once, so an unsigned build can never be released by mistake:
+
+1. Open the akouo repository on GitHub, then **Settings → Secrets and variables → Actions**.
+2. Choose the **Variables** tab (not Secrets) and click **New repository variable**.
+3. Name: `MAC_RELEASES_SIGNED`. Value: `true`. Click **Add variable**.
+
+From then on, a version tag whose Mac build is not signed stops with a message instead of
+publishing. Builds without a tag are not affected.
+
 ## Later
 
 The certificate lasts about five years. Apps already signed keep working after it expires, but new

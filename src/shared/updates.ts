@@ -2,11 +2,11 @@
 // tested. The part that talks to GitHub and installs is src/main/updates.ts.
 
 // Where akouo is with its updates.
-//   idle        nothing to show (no check yet, or the last one failed quietly)
+//   idle        nothing to show: no check yet, or (message 'failed') the last one failed quietly
 //   checking    the person pressed "Check now" and the answer is not in yet
 //   none        the last check found nothing newer
 //   available   a newer version exists and waits for the person to ask for the download
-//   downloading it is being downloaded
+//   downloading it is being downloaded; at 100 the system is still checking it (on a Mac)
 //   ready       it is downloaded, and is installed when akouo quits or restarts
 //   notify-only a newer version exists, and this copy cannot install it by itself
 //   error       "Check now" (or a download the person asked for) failed; `message` says why
@@ -15,7 +15,7 @@ export type UpdateState = {
   kind: UpdateKind
   version?: string // the newer version
   percent?: number // how far the download is, 0 to 100
-  message?: string // for 'error': an UpdateProblem
+  message?: string // for 'error': an UpdateProblem. For 'idle': 'failed' after a check that failed quietly
   checkedAt?: number // when GitHub last answered a check
 }
 
@@ -25,8 +25,11 @@ export type UpdateAbility = 'install' | 'notify' | 'never'
 export type UpdateProblem = 'offline' | 'unreachable' | 'notPublished' | 'signature' | 'unknown'
 // What the windows are told: the state, what this copy may do, and the version that is running.
 export type UpdateStatus = { state: UpdateState; can: UpdateAbility; version: string }
-// The answer to pressing Restart. 'busy': a dictation is being recorded or processed.
-export type RestartAnswer = { ok: true } | { ok: false; reason: 'busy' | 'notReady' }
+// Why Restart was refused. busy: a dictation is being recorded or processed. modelDownload: a
+// speech model is being downloaded. notReady: the update is not downloaded and checked yet.
+// test: the state was forced for a screenshot, so there is nothing to install.
+export type RestartRefusal = 'busy' | 'modelDownload' | 'notReady' | 'test'
+export type RestartAnswer = { ok: true } | { ok: false; reason: RestartRefusal }
 
 const KINDS: UpdateKind[] = ['idle', 'checking', 'none', 'available', 'downloading', 'ready', 'notify-only', 'error']
 
@@ -59,6 +62,22 @@ export function canRestartNow(dictationState: string): boolean {
   return dictationState !== 'recording' && dictationState !== 'transcribing' && dictationState !== 'cleaning'
 }
 
+// Whether akouo may quit to install right now, and if not, why. Asked at the moment of quitting.
+export function restartRefusal(now: { ready: boolean; dictationState: string; modelDownloading: boolean }): RestartRefusal | null {
+  if (!now.ready) return 'notReady'
+  if (!canRestartNow(now.dictationState)) return 'busy'
+  if (now.modelDownloading) return 'modelDownload'
+  return null
+}
+
+// What "downloaded" means, by who says it. On a Mac the updater library says so when it has the
+// file, but the system (Squirrel) then fetches it from the library and checks its signature; only
+// the system's own "downloaded" means it can be installed. Elsewhere the library's word is final.
+export function downloadedMeans(platform: string, from: 'library' | 'system'): 'ready' | 'fetched' | 'nothing' {
+  if (platform === 'darwin') return from === 'system' ? 'ready' : 'fetched'
+  return from === 'library' ? 'ready' : 'nothing'
+}
+
 // Turns the updater's own error text into one of a few reasons akouo can put in plain words.
 export function explainUpdateError(raw: string, online: boolean): UpdateProblem {
   if (!online || /ERR_INTERNET_DISCONNECTED/.test(raw)) return 'offline'
@@ -76,7 +95,8 @@ export type UpdateEvent =
   | { type: 'not-available' }
   | { type: 'download-asked' } // the person pressed Download
   | { type: 'progress'; percent: number }
-  | { type: 'downloaded'; version: string }
+  | { type: 'fetched'; version: string } // the file is here; the system is still checking it (Mac)
+  | { type: 'downloaded'; version: string } // downloaded and checked: it can be installed
   | { type: 'error'; message: string; online: boolean }
 
 export interface UpdateContext {
@@ -109,6 +129,8 @@ export function nextUpdateState(state: UpdateState, event: UpdateEvent, ctx: Upd
     case 'progress':
       if (state.kind !== 'downloading') return state
       return { ...state, percent: Math.max(0, Math.min(100, Math.round(event.percent))) }
+    case 'fetched':
+      return { kind: 'downloading', version: event.version, percent: 100, ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}) }
     case 'downloaded':
       return { kind: 'ready', version: event.version, ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}) }
     case 'error': {
@@ -116,7 +138,9 @@ export function nextUpdateState(state: UpdateState, event: UpdateEvent, ctx: Upd
       if (ctx.asked) return { kind: 'error', message: explainUpdateError(event.message, event.online), ...kept }
       // Quiet: it is logged and tried again at the next check. A download that stopped is offered again.
       if (state.kind === 'downloading') return { kind: 'available', version: state.version, ...kept }
-      return state
+      // What was found before still stands. "You have the newest version" no longer does.
+      if (state.kind === 'available' || state.kind === 'notify-only') return state
+      return { kind: 'idle', message: 'failed', ...kept }
     }
   }
 }
@@ -124,11 +148,12 @@ export function nextUpdateState(state: UpdateState, event: UpdateEvent, ctx: Upd
 const PROBLEMS: UpdateProblem[] = ['offline', 'unreachable', 'notPublished', 'signature', 'unknown']
 
 // The line in the interface strings that says where the updates are, and what to fill in.
-// ("{when}" in updates.state.upToDate is filled in by the window, which knows how to write a time.)
+// ("{when}" in updates.state.upToDate and updates.state.lastWorked is filled in by the window, which knows how to write a time.)
 export function updateWording(state: UpdateState): { key: string; vars?: Record<string, string | number> } {
   const version = state.version ?? ''
   switch (state.kind) {
     case 'idle':
+      if (state.message === 'failed') return { key: state.checkedAt ? 'updates.state.lastWorked' : 'updates.state.couldNot' }
       return { key: state.checkedAt ? 'updates.state.upToDate' : 'updates.state.notChecked' }
     case 'checking':
       return { key: 'updates.state.checking' }
@@ -137,6 +162,7 @@ export function updateWording(state: UpdateState): { key: string; vars?: Record<
     case 'available':
       return { key: 'updates.state.available', vars: { version } }
     case 'downloading':
+      if ((state.percent ?? 0) >= 100) return { key: 'updates.state.finishing', vars: { version } }
       return { key: 'updates.state.downloading', vars: { version, percent: state.percent ?? 0 } }
     case 'ready':
       return { key: 'updates.state.ready', vars: { version } }

@@ -17,6 +17,7 @@ class FakeUpdater extends EventEmitter {
   restarts: unknown[][] = []
   newer: string | null = null // the version GitHub would offer
   failWith: Error | null = null
+  mac = false // like the Mac updater: "downloaded" comes before the system has checked the file
   async checkForUpdates() {
     this.checks++
     this.emit('checking-for-update')
@@ -29,13 +30,28 @@ class FakeUpdater extends EventEmitter {
       return { isUpdateAvailable: false }
     }
     this.emit('update-available', { version: this.newer })
+    // As in the library: whether to download is read after the event.
     return { isUpdateAvailable: true, downloadPromise: this.autoDownload ? this.downloadUpdate() : null }
   }
+  systemDone: (() => void) | null = null
+  systemFail: ((e: Error) => void) | null = null
   async downloadUpdate() {
     this.downloads++
     this.emit('download-progress', { percent: 50 })
     this.emit('update-downloaded', { version: this.newer })
-    return []
+    if (!this.mac) return []
+    // The system (Squirrel) now fetches the file and checks it. The test decides how that ends.
+    return new Promise<string[]>((resolve, reject) => {
+      this.systemDone = () => {
+        systemUpdater.emit('update-downloaded')
+        resolve([])
+      }
+      this.systemFail = (e) => {
+        this.emit('error', e) // the library passes the system's error on…
+        this.emit('error', e) // …and reports the failed download itself
+        reject(e)
+      }
+    })
   }
   quitAndInstall(...args: unknown[]) {
     this.restarts.push(args)
@@ -45,8 +61,9 @@ class FakeUpdater extends EventEmitter {
 const made: FakeUpdater[] = []
 const electronApp = { isPackaged: true, getVersion: () => '0.2.3', getPath: () => '/home/someone' }
 const systemUpdater = new EventEmitter()
+const powerMonitor = new EventEmitter()
 
-vi.mock('electron', () => ({ app: electronApp, autoUpdater: systemUpdater }))
+vi.mock('electron', () => ({ app: electronApp, autoUpdater: systemUpdater, powerMonitor }))
 vi.mock('electron-updater', () => ({
   // Like the library, the updater is only made when first asked for.
   get autoUpdater() {
@@ -62,6 +79,7 @@ interface World {
   updates: typeof import('../src/main/updates')
   settings: Settings
   dictation: { state: string }
+  models: { downloading: boolean }
   online: { value: boolean }
   changes: UpdateStatus[]
   allowedQuit: { count: number }
@@ -74,6 +92,7 @@ async function start(o: { platform?: string; official?: boolean; macSigned?: boo
     updates,
     settings: { ...DEFAULT_SETTINGS, autoUpdate: o.autoUpdate ?? true },
     dictation: { state: 'idle' },
+    models: { downloading: false },
     online: { value: true },
     changes: [],
     allowedQuit: { count: 0 }
@@ -83,6 +102,7 @@ async function start(o: { platform?: string; official?: boolean; macSigned?: boo
     macSigned: o.macSigned ?? false,
     settings: () => world.settings,
     dictationState: () => world.dictation.state,
+    modelDownloading: () => world.models.downloading,
     isOnline: () => world.online.value,
     onChange: (s) => world.changes.push(s),
     allowQuit: () => world.allowedQuit.count++
@@ -96,6 +116,7 @@ beforeEach(() => {
   made.length = 0
   electronApp.isPackaged = true
   systemUpdater.removeAllListeners()
+  powerMonitor.removeAllListeners()
   delete process.env.AKOUO_TEST_UPDATE_STATE
   delete process.env.AKOUO_TEST_UPDATE_CAN
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -148,12 +169,44 @@ describe('who checks', () => {
     expect(u.requestHeaders).toEqual({ 'x-user-staging-id': '0', 'accept-language': 'en' })
   })
 
-  it('skips its own check while offline, without showing anything', async () => {
+  it('skips its own check while offline, and checks as soon as the network is back', async () => {
     const w = await start()
     w.online.value = false
     await vi.advanceTimersByTimeAsync(15_000)
     expect(made[0].checks).toBe(0)
     expect(w.changes).toEqual([])
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(made[0].checks).toBe(0)
+    w.online.value = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(made[0].checks).toBe(1)
+    // Once, not every minute from then on.
+    await vi.advanceTimersByTimeAsync(30 * 60_000)
+    expect(made[0].checks).toBe(1)
+  })
+
+  it('checks on waking from sleep when a check was skipped offline', async () => {
+    const w = await start()
+    w.online.value = false
+    await vi.advanceTimersByTimeAsync(15_000)
+    w.online.value = true
+    powerMonitor.emit('resume')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(made[0].checks).toBe(1)
+  })
+
+  it('checks on waking from sleep only when the last check is six hours old', async () => {
+    await start()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(made[0].checks).toBe(1)
+    powerMonitor.emit('resume')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(made[0].checks).toBe(1)
+    // Asleep for seven hours: the clock moved, the timers did not.
+    vi.setSystemTime(Date.now() + 7 * 60 * 60_000)
+    powerMonitor.emit('resume')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(made[0].checks).toBe(2)
   })
 })
 
@@ -186,6 +239,17 @@ describe('a newer version, where akouo can install it', () => {
     expect(u.restarts).toEqual([[true, true]])
   })
 
+  it('refuses to restart while a speech model is downloading', async () => {
+    const w = await start()
+    made[0].newer = '0.3.0'
+    await vi.advanceTimersByTimeAsync(15_000)
+    w.models.downloading = true
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'modelDownload' })
+    expect(made[0].restarts).toEqual([])
+    w.models.downloading = false
+    expect(w.updates.restartToUpdate()).toEqual({ ok: true })
+  })
+
   it('does not restart when nothing is downloaded', async () => {
     const w = await start()
     expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'notReady' })
@@ -196,6 +260,74 @@ describe('a newer version, where akouo can install it', () => {
     const w = await start()
     systemUpdater.emit('before-quit-for-update')
     expect(w.allowedQuit.count).toBe(1)
+  })
+})
+
+describe('a signed Mac: the system checks the update after the library has the file', () => {
+  async function fetched() {
+    const w = await start({ platform: 'darwin', macSigned: true })
+    const u = made[0]
+    u.mac = true
+    u.newer = '0.3.0'
+    await vi.advanceTimersByTimeAsync(15_000)
+    return { w, u }
+  }
+
+  it('is not ready when the library says downloaded, and Restart is refused', async () => {
+    const { w, u } = await fetched()
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'downloading', version: '0.3.0', percent: 100 })
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'notReady' })
+    // Nothing was left waiting that could quit akouo later, for example in the middle of a recording.
+    expect(u.restarts).toEqual([])
+    w.dictation.state = 'recording'
+    u.systemDone!()
+    await vi.advanceTimersByTimeAsync(SIX_HOURS)
+    expect(u.restarts).toEqual([])
+  })
+
+  it('is ready when the system says downloaded, and then restarts at once when asked', async () => {
+    const { w, u } = await fetched()
+    u.systemDone!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'ready', version: '0.3.0' })
+    w.dictation.state = 'cleaning'
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'busy' })
+    w.dictation.state = 'idle'
+    expect(w.updates.restartToUpdate()).toEqual({ ok: true })
+    expect(u.restarts).toHaveLength(1)
+  })
+
+  it('clears the update when the system refuses it, tries that version once more, then leaves it', async () => {
+    const { w, u } = await fetched()
+    u.systemFail!(new Error('Code signature at URL file:///x did not pass validation'))
+    await vi.advanceTimersByTimeAsync(0)
+    // Quiet: no error shown, no "ready", the version is offered again.
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'available', version: '0.3.0' })
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'notReady' })
+
+    await vi.advanceTimersByTimeAsync(SIX_HOURS)
+    expect(u.downloads).toBe(2)
+    u.systemFail!(new Error('Code signature at URL file:///x did not pass validation'))
+    await vi.advanceTimersByTimeAsync(SIX_HOURS * 5)
+    expect(u.downloads).toBe(2)
+    expect(w.updates.updateStatus().state).toMatchObject({ kind: 'available', version: '0.3.0' })
+
+    // A later version is a fresh start.
+    u.newer = '0.3.1'
+    await vi.advanceTimersByTimeAsync(SIX_HOURS)
+    expect(u.downloads).toBe(3)
+  })
+
+  it('shows why when the person asked for the download', async () => {
+    const w = await start({ platform: 'darwin', macSigned: true, autoUpdate: false })
+    const u = made[0]
+    u.mac = true
+    u.newer = '0.3.0'
+    await w.updates.checkNow()
+    const asked = w.updates.downloadNow()
+    await vi.advanceTimersByTimeAsync(0)
+    u.systemFail!(new Error('Code signature at URL file:///x did not pass validation'))
+    expect((await asked).state).toMatchObject({ kind: 'error', message: 'signature' })
   })
 })
 
@@ -261,8 +393,8 @@ describe('failures', () => {
     const u = made[0]
     u.failWith = Object.assign(new Error('net::ERR_CONNECTION_RESET at /home/someone/Library/Caches/akouo-updater'), { code: 'ERR_X' })
     await vi.advanceTimersByTimeAsync(15_000)
-    expect(w.changes).toEqual([])
-    expect(w.updates.updateStatus().state).toEqual({ kind: 'idle' })
+    // No error and no notice; Settings says it could not check rather than "up to date".
+    expect(w.updates.updateStatus().state).toEqual({ kind: 'idle', message: 'failed' })
     const logged = vi.mocked(console.log).mock.calls.map((c) => c.join(' ')).join('\n')
     expect(logged).toContain('[updates] failed: unreachable')
     // The folder that holds the person's account name is not written to the log.
@@ -285,6 +417,23 @@ describe('failures', () => {
 })
 
 describe('the state forced from the environment, for screenshots', () => {
+  it('is ignored by the installed official app', async () => {
+    process.env.AKOUO_TEST_UPDATE_STATE = '{"kind":"ready","version":"6.6.6"}'
+    process.env.AKOUO_TEST_UPDATE_CAN = 'never'
+    const w = await start({ official: true })
+    expect(w.updates.updateStatus()).toEqual({ state: { kind: 'idle' }, can: 'install', version: '0.2.3' })
+    expect(made).toHaveLength(1)
+  })
+
+  it('works in the official build run straight from its code', async () => {
+    electronApp.isPackaged = false
+    process.env.AKOUO_TEST_UPDATE_STATE = '{"kind":"ready","version":"0.3.0"}'
+    const w = await start({ official: true })
+    expect(w.updates.updateStatus().state).toEqual({ kind: 'ready', version: '0.3.0' })
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'test' })
+    expect(made).toHaveLength(0)
+  })
+
   it('starts in that state and never makes the updater', async () => {
     process.env.AKOUO_TEST_UPDATE_STATE = '{"kind":"ready","version":"0.3.0"}'
     process.env.AKOUO_TEST_UPDATE_CAN = 'install'
@@ -293,7 +442,7 @@ describe('the state forced from the environment, for screenshots', () => {
     await vi.advanceTimersByTimeAsync(SIX_HOURS * 2)
     await w.updates.checkNow()
     await w.updates.downloadNow()
-    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'notReady' })
+    expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'test' })
     w.dictation.state = 'recording'
     expect(w.updates.restartToUpdate()).toEqual({ ok: false, reason: 'busy' })
     expect(made).toHaveLength(0)

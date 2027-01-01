@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DOWNLOAD_URL, releaseUrl, updateWording, type UpdateStatus } from '@shared/updates'
+import { DOWNLOAD_URL, releaseUrl, updateWording, type RestartRefusal, type UpdateStatus } from '@shared/updates'
 import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { useApp } from '../state'
@@ -16,11 +16,14 @@ function useUpdates(): UpdateStatus | null {
   return status
 }
 
-// Asks to restart. Returns false when akouo is in the middle of a dictation.
-async function restart(): Promise<boolean> {
+// Asks to restart. Returns why not, when akouo refuses.
+async function restart(): Promise<RestartRefusal | null> {
   const answer = await window.akouo.updates.restart()
-  return answer.ok || answer.reason !== 'busy'
+  return answer.ok ? null : answer.reason
 }
+
+// The words for a refusal. (A state forced for a screenshot has nothing to install and says nothing.)
+const REFUSALS: Partial<Record<RestartRefusal, StringKey>> = { busy: 'updates.busy', modelDownload: 'updates.busyModel', notReady: 'updates.notReadyYet' }
 
 const whatsNew = (version?: string) => window.akouo.app.openExternal(releaseUrl(version))
 const LATER_KEY = 'akouo.updates.later' // the version the person said "Later" to
@@ -31,9 +34,19 @@ export function UpdateNotice() {
   const t = useT()
   const status = useUpdates()
   const [later, setLater] = useState(() => localStorage.getItem(LATER_KEY) ?? '')
-  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<RestartRefusal | null>(null)
+  // Restart asked for from the tray menu and refused: show the notice again, with the reason.
+  useEffect(
+    () =>
+      window.akouo.updates.onRefused((reason) => {
+        setLater('')
+        setRefused(reason)
+      }),
+    []
+  )
   if (!status) return null
   const { kind, version = '' } = status.state
+  const why = refused && REFUSALS[refused]
   if (kind !== 'ready' && kind !== 'notify-only') return null
   if (later === `${kind}:${version}`) return null
   const notNow = () => {
@@ -47,7 +60,7 @@ export function UpdateNotice() {
       <p>
         <strong>{kind === 'ready' ? t('updates.ready') : t('updates.notify', { version })}</strong>{' '}
         {kind === 'ready' ? t('updates.readyDetail', { version }) : t('updates.notifyDetail')}
-        {busy && <span className="update-busy"> {t('updates.busy')}</span>}
+        {why && <span className="update-busy"> {t(why)}</span>}
       </p>
       <div className="terms-notice-actions">
         <button className="btn ghost small" onClick={notNow}>
@@ -57,7 +70,7 @@ export function UpdateNotice() {
           {t('updates.whatsNew')}
         </button>
         {kind === 'ready' ? (
-          <button className="btn small" onClick={async () => setBusy(!(await restart()))}>
+          <button className="btn small" onClick={async () => setRefused(await restart())}>
             {t('updates.restart')}
           </button>
         ) : (
@@ -75,9 +88,10 @@ export function UpdateRows() {
   const t = useT()
   const { settings: s, update } = useApp()
   const status = useUpdates()
-  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<RestartRefusal | null>(null)
   if (!status) return null
   const { state, can, version } = status
+  const why = refused && REFUSALS[refused]
   const label = t('updates.version', { version })
 
   // A copy built from the source code never checks.
@@ -102,7 +116,7 @@ export function UpdateRows() {
           <Toggle checked={s.autoUpdate} onChange={(autoUpdate) => update({ autoUpdate })} />
         </Row>
       )}
-      <Row label={label} hint={busy ? `${line} ${t('updates.busy')}` : can === 'notify' && state.kind !== 'notify-only' ? `${line} ${t('updates.notifyHint')}` : line}>
+      <Row label={label} hint={why ? `${line} ${t(why)}` : can === 'notify' && state.kind !== 'notify-only' ? `${line} ${t('updates.notifyHint')}` : line}>
         <div className="update-actions">
           {(state.kind === 'ready' || state.kind === 'notify-only' || state.kind === 'available') && (
             <button className="btn ghost small" onClick={() => whatsNew(state.version)}>
@@ -110,7 +124,7 @@ export function UpdateRows() {
             </button>
           )}
           {state.kind === 'ready' ? (
-            <button className="btn small" onClick={async () => setBusy(!(await restart()))}>
+            <button className="btn small" onClick={async () => setRefused(await restart())}>
               {t('updates.restart')}
             </button>
           ) : state.kind === 'available' ? (
@@ -128,6 +142,7 @@ export function UpdateRows() {
           )}
         </div>
       </Row>
+      <p className="muted small update-note">{t('updates.privacy')}</p>
     </Group>
   )
 }

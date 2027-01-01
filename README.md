@@ -24,7 +24,7 @@ The installers aren't signed by Apple or Microsoft yet. On a Mac, the first time
 
 ### Updates
 
-The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The request to GitHub carries nothing about you. Turn it off with **Settings → System → Update automatically**; **Check now** is in the same place.
+The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The check sends no information about you or what you dictate; GitHub sees what any download shows (your computer's internet address), and the request can name the akouo version you have. Turn it off with **Settings → System → Update automatically**; **Check now** is in the same place.
 
 - **Windows:** updates install by themselves.
 - **Mac:** updates install by themselves once the app is signed with an Apple Developer ID. Until then, akouo tells you a new version is out and opens the download page.
@@ -87,7 +87,7 @@ npm run dist:mac        # or dist:win / dist:linux
 
 Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. The Windows installer adds a desktop shortcut.
 
-A version tag also attaches the files the app reads to update itself: `latest-mac.yml`, `akouo-mac-apple-silicon.zip` and its `.blockmap` for the Mac, and `latest.yml` and `akouo-windows-setup.exe.blockmap` for Windows. The build stops if one is missing. Nothing is published from a build without a tag.
+A version tag also attaches the files the app reads to update itself: `latest-mac.yml`, `akouo-mac-apple-silicon.zip` and its `.blockmap` for the Mac, and `latest.yml` and `akouo-windows-setup.exe.blockmap` for Windows. The build stops if one is missing, or if the tag is not `v` + the version in `package.json`. Nothing is published from a build without a tag.
 
 ## How it works
 

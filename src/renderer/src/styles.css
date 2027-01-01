@@ -425,6 +425,7 @@ select {
 .terms-notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Updates: the notice when one is ready, and Settings → System → Updates */
 .update-busy { color: var(--text); font-weight: 600; }
+.update-note { margin: 0; padding: 12px 0 14px; border-top: 1px solid var(--line); }
 .update-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 /* Practice for silent dictation */
 .practice { display: flex; flex-direction: column; gap: 12px; padding: 14px 0 16px; border-top: 1px solid var(--line); }
