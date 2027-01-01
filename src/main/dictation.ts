@@ -250,8 +250,8 @@ export class Dictation {
         return null
       }
       this.set('cleaning')
-      const { text, note } = await cleanup(settings, result.text, result.language)
-      const entry: HistoryEntry = { ...base, rawText: result.text, text, note, language: result.language, processingMs: Date.now() - t0 }
+      const { text, note, by } = await cleanup(settings, result.text, result.language)
+      const entry: HistoryEntry = { ...base, rawText: result.text, text, note, cleanupBy: by, language: result.language, processingMs: Date.now() - t0 }
 
       // Paste into whatever app you were using (not into akouo's own window).
       if (settings.autoPaste && text && !this.hooks.isAppFocused()) {
@@ -379,8 +379,8 @@ export class Dictation {
     }
     try {
       this.set('cleaning')
-      const { text: cleaned, note } = await cleanup(settings, signed, settings.spokenLanguage, true)
-      const entry: HistoryEntry = { ...signedEntry(signed, cleaned, { ...details, processingMs: Date.now() - t0 }), note }
+      const { text: cleaned, note, by } = await cleanup(settings, signed, settings.spokenLanguage, true)
+      const entry: HistoryEntry = { ...signedEntry(signed, cleaned, { ...details, processingMs: Date.now() - t0 }), note, cleanupBy: by }
       if (settings.autoPaste && cleaned && !this.hooks.isAppFocused()) {
         entry.pasted = await pasteText(cleaned, { restoreClipboard: settings.restoreClipboard, pressEnter: settings.pressEnterAfterPaste })
       }

@@ -84,7 +84,7 @@ describe('choosing who cleans a dictation', () => {
   })
 
   it('uses a custom server on this computer when a list names it', () => {
-    const s = settings({}, { pins: { fr: { provider: 'custom', model: 'aya' } } })
+    const s = settings({}, { pins: { fr: { provider: 'custom', model: 'aya:8b' } } })
     expect(chooseAttempts(s, 'fr', have({ customModels: ['aya:8b'] }))[0]).toEqual({ provider: 'custom', model: 'aya:8b', auto: true })
   })
 
@@ -96,6 +96,21 @@ describe('choosing who cleans a dictation', () => {
   it('pins an installed model by its exact name', () => {
     const s = settings({}, { pins: { fr: { provider: 'local', model: 'qwen3:14b' } } })
     expect(chooseAttempts(s, 'fr', have({ localModels: ['qwen3:14b-q8', 'qwen3:14b'] }))[0]).toEqual({ provider: 'local', model: 'qwen3:14b', auto: true })
+  })
+
+  it('skips a pinned open-source model that is gone, without using a sibling', () => {
+    const s = settings({ models: { anthropic: 'claude-haiku-5-5', local: 'qwen3:8b' } }, { pins: { fr: { provider: 'local', model: 'qwen3:14b' } } })
+    expect(chooseAttempts(s, 'fr', have({ keys: { mistral: true }, localModels: ['qwen3:8b', 'qwen3:14b-q8'] }))).toEqual([mistral, usualClaude])
+    const family = settings({}, { pins: { fr: { provider: 'local', model: 'qwen3' } } })
+    expect(chooseAttempts(family, 'fr', have({ keys: { mistral: true }, localModels: ['qwen3:8b'] }))).toEqual([mistral, usualClaude])
+    expect(chooseAttempts(family, 'fr', have({ localModels: ['qwen3:latest'] }))[0]).toEqual({ provider: 'local', model: 'qwen3:latest', auto: true })
+  })
+
+  it('stays on this computer when the saved scope is unreadable', () => {
+    for (const scope of [null, undefined, '', 'Any', 'cloud'] as never[]) {
+      const s = settings({}, { scope })
+      expect(chooseAttempts(s, 'fr', have({ keys: { mistral: true, anthropic: true }, localModels: ['qwen3:cloud'] }))).toEqual([])
+    }
   })
 
   it('carries on down the list when the pinned key is gone', () => {
@@ -149,6 +164,16 @@ describe('matching installed models', () => {
 })
 
 describe('Auto settings', () => {
+  it('drops model names the services have retired, so the new default is used', () => {
+    for (const [provider, model] of [['deepseek', 'deepseek-chat'], ['deepseek', 'deepseek-reasoner'], ['groq', 'llama-3.3-70b-versatile']]) {
+      expect(withDefaults({ ai: { models: { [provider]: model, openai: 'gpt-6.2-sol' } } } as never).ai.models).toEqual({ openai: 'gpt-6.2-sol' })
+    }
+    expect(withDefaults({ ai: { models: { deepseek: 'deepseek-v4-pro', groq: 'openai/gpt-oss-20b' } } } as never).ai.models).toEqual({
+      deepseek: 'deepseek-v4-pro',
+      groq: 'openai/gpt-oss-20b'
+    })
+  })
+
   it('fills in defaults for settings saved by an older version', () => {
     const old = withDefaults({ ai: { provider: 'local', models: {}, baseUrls: {}, customPrompt: '' } } as never)
     expect(old.ai.auto).toEqual({ on: false, scope: 'device', pins: {}, excluded: [] })
@@ -171,13 +196,15 @@ describe('the routing table', () => {
     let tried = 0
     // No keys, every key, each key alone and every key but one (every mix would be millions of runs).
     const keySets = [[] as AiProviderId[], cloud, ...cloud.map((id) => [id]), ...cloud.map((id) => cloud.filter((c) => c !== id))]
+    // The person's own model for the usual service is sometimes one that runs remotely.
+    const ownModels = [{}, { local: 'qwen3:cloud', custom: 'mistral:latest-cloud' }]
     for (const [mask, held] of keySets.entries()) {
       const keys = Object.fromEntries(held.map((id) => [id, true]))
-      for (const baseUrls of addresses) {
+      for (const [baseUrls, models] of addresses.flatMap((a) => ownModels.map((m) => [a, m] as const))) {
         const provider = usuals[mask % usuals.length]
         const pinned = cloud[mask % cloud.length]
         for (const language of [...Object.keys(ROUTES), 'sv', 'auto']) {
-          const s = settings({ provider, baseUrls }, { scope: 'device', pins: { [language]: { provider: pinned, model: 'x' } } })
+          const s = settings({ provider, baseUrls, models }, { scope: 'device', pins: { [language]: { provider: pinned, model: 'x' } } })
           for (const a of chooseAttempts(s, language, have({ keys, appleReady: mask % 2 === 0, localModels: installed, customModels: installed }))) {
             expect(onDevice(s, a.provider)).toBe(true)
             expect(a.model).not.toMatch(/cloud/)

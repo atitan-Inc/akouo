@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const keys: Record<string, string> = {}
+const apple = vi.hoisted(() => ({ respond: async () => 'from apple', ready: false }))
 vi.mock('../src/main/store', () => ({ getSecret: (n: string) => keys[n] ?? '' }))
 vi.mock('../src/main/apple', () => ({
-  appleRespond: async () => 'from apple',
-  appleStatus: async () => ({ available: false, reason: 'Apple Intelligence is turned off.' })
+  appleRespond: () => apple.respond(),
+  appleStatus: async () => ({ available: apple.ready, reason: 'Apple Intelligence is turned off.' })
 }))
 
 import { chat, explainHttpError, rejectedParam, testProvider } from '../src/main/ai'
+import { currentAvailable, refreshAvailable } from '../src/main/available'
+import { normalizeLanguage } from '../src/main/transcribe/openai'
+import { SPOKEN_LANGUAGES } from '../src/shared/languages'
 import { withDefaults } from '../src/shared/defaults'
 
 const settings = withDefaults({})
@@ -15,6 +19,9 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, 
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
+  apple.respond = async () => 'from apple'
+  apple.ready = false
   for (const k of Object.keys(keys)) delete keys[k]
 })
 
@@ -131,5 +138,98 @@ describe('settings from the first version', () => {
     const s = withDefaults({ engine: 'cloud', openaiTranscription: { baseUrl: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo' } } as never)
     expect(s.transcription.provider).toBe('groq')
     expect(s.engine).toBe('cloud')
+  })
+})
+
+describe('one attempt at cleanup', () => {
+  it('uses the model and time limit it is given', async () => {
+    keys.openai = 'o'
+    const fetchMock = vi.fn(async () => ok({ choices: [{ message: { content: 'ok' } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const limit = vi.spyOn(AbortSignal, 'timeout')
+    await chat(settings, 'openai', 's', 'u', { model: 'gpt-6.2-sol', timeoutMs: 20_000 })
+    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).model).toBe('gpt-6.2-sol')
+    expect(limit.mock.calls).toEqual([[20_000]])
+    limit.mockClear()
+    await chat(settings, 'openai', 's', 'u')
+    expect(limit.mock.calls).toEqual([[60_000]])
+    limit.mockRestore()
+  })
+
+  it('stops waiting for Apple Intelligence at the time limit', async () => {
+    vi.useFakeTimers()
+    apple.respond = () => new Promise<string>(() => {})
+    const reply = expect(chat(settings, 'apple', 's', 'u', { timeoutMs: 20_000 })).rejects.toThrow('took too long')
+    await vi.advanceTimersByTimeAsync(20_000)
+    await reply
+  })
+})
+
+describe('what Auto can use right now', () => {
+  const where = (scope: 'device' | 'any', baseUrls = {}) => {
+    const base = withDefaults({})
+    return { ...base, ai: { ...base.ai, baseUrls, auto: { ...base.ai.auto, on: true, scope } } }
+  }
+  const remote = { local: 'http://192.168.1.5:11434/v1', custom: 'https://models.example.com/v1' }
+  const list = (url: string) => ok({ data: [{ id: url.includes('11434') ? 'qwen3:8b' : 'aya' }] })
+
+  it('reads saved keys, Apple Intelligence and the installed models', async () => {
+    keys.mistral = 'm'
+    keys.custom = 'c'
+    apple.ready = true
+    const fetchMock = vi.fn(async (url: string) => list(url))
+    vi.stubGlobal('fetch', fetchMock)
+    const found = await refreshAvailable(where('device'))
+    expect(found).toEqual({ keys: { mistral: true, custom: true }, appleReady: true, localModels: ['qwen3:8b'], customModels: ['aya'] })
+    expect(currentAvailable()).toEqual(found)
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    expect(calls.map((c) => c[0])).toEqual(['http://localhost:11434/v1/models', 'http://localhost:8000/v1/models'])
+    expect(calls[1][1].headers).toEqual({ authorization: 'Bearer c' })
+  })
+
+  it('gives empty lists when a server cannot be reached or refuses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('11434')) throw new Error('closed')
+      return new Response('no', { status: 500 })
+    }))
+    expect(await refreshAvailable(where('any'))).toMatchObject({ localModels: [], customModels: [] })
+  })
+
+  it('never calls a server on another machine when only the computer is allowed', async () => {
+    const fetchMock = vi.fn(async (url: string) => list(url))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await refreshAvailable(where('device', remote))).toMatchObject({ localModels: [], customModels: [] })
+    expect(fetchMock).not.toHaveBeenCalled()
+    await refreshAvailable(where('any', remote))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the newest answer when an older read finishes late', async () => {
+    let release: (r: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (release = r))))
+    const slow = refreshAvailable(where('device', { custom: remote.custom }))
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    const releaseSlow = release
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => list(url)))
+    await refreshAvailable(where('device'))
+    releaseSlow(ok({ data: [{ id: 'old' }] }))
+    await slow
+    expect(currentAvailable().localModels).toEqual(['qwen3:8b'])
+  })
+})
+
+describe('languages reported by a speech server', () => {
+  it('turns every spoken language name into its code', () => {
+    const english: Record<string, string> = { id: 'Indonesian', mi: 'Maori' }
+    for (const { code, name } of SPOKEN_LANGUAGES) {
+      if (code === 'auto') continue
+      const said = english[code] ?? name.match(/\((.+)\)/)?.[1] ?? name
+      expect(normalizeLanguage(said.toLowerCase())).toBe(code)
+    }
+    expect(normalizeLanguage('Swedish')).toBe('sv')
+    expect(normalizeLanguage('bengali')).toBe('bn')
+    expect(normalizeLanguage('fr')).toBe('fr')
+    expect(normalizeLanguage('klingon')).toBeUndefined()
+    expect(normalizeLanguage(undefined)).toBeUndefined()
   })
 })

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { SPOKEN_LANGUAGES } from '@shared/languages'
 import { explainHttpError, joinUrl } from '../ai'
 import type { TranscribeOptions, TranscribeResult } from './index'
 
@@ -37,12 +38,16 @@ export async function transcribeOpenAICompatible(
   return { text: (data.text ?? '').trim(), language: normalizeLanguage(data.language) ?? opts.language }
 }
 
-// Some servers return "english" instead of "en".
+// Some servers return "english" instead of "en". The English name is the part in brackets, as in
+// "Svenska (Swedish)", or the whole name; two are listed only in their own language.
 const NAMES: Record<string, string> = {
-  english: 'en', spanish: 'es', french: 'fr', german: 'de', portuguese: 'pt', italian: 'it', japanese: 'ja',
-  chinese: 'zh', korean: 'ko', russian: 'ru', arabic: 'ar', hindi: 'hi', dutch: 'nl', turkish: 'tr', polish: 'pl'
+  ...Object.fromEntries(
+    SPOKEN_LANGUAGES.filter((l) => l.code !== 'auto').map((l) => [(l.name.match(/\((.+)\)/)?.[1] ?? l.name).toLowerCase(), l.code])
+  ),
+  indonesian: 'id',
+  maori: 'mi'
 }
-function normalizeLanguage(l?: string): string | undefined {
+export function normalizeLanguage(l?: string): string | undefined {
   if (!l) return undefined
   const k = l.toLowerCase()
   return NAMES[k] ?? (k.length <= 3 ? k : undefined)

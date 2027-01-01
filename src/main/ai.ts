@@ -1,4 +1,4 @@
-import { aiProvider, type AiProvider, type AiProviderId } from '@shared/providers'
+import { aiProvider, urlFor, type AiProvider, type AiProviderId } from '@shared/providers'
 import type { Settings, TestResult } from '@shared/types'
 import { appleRespond, appleStatus } from './apple'
 import { getSecret } from './store'
@@ -15,10 +15,6 @@ export function joinUrl(base: string, path: string): string {
 
 export function modelFor(settings: Settings, p: AiProvider): string {
   return settings.ai.models[p.id] || p.defaultModel
-}
-
-export function urlFor(settings: Settings, p: AiProvider): string {
-  return (p.editableUrl && settings.ai.baseUrls[p.id]) || p.baseUrl
 }
 
 // Turn a service's error reply into a sentence a person can act on.
@@ -75,11 +71,28 @@ function buildBody(api: 'anthropic' | 'openai', providerId: string, model: strin
   }
 }
 
+// Gives up on a reply that takes longer than `ms`.
+function within(reply: Promise<string>, ms: number, service: string): Promise<string> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AiError(`${service} took too long.`)), ms)
+  })
+  return Promise.race([reply, late]).finally(() => clearTimeout(timer))
+}
+
+export interface ChatOptions {
+  model?: string // instead of the model chosen in Connections
+  timeoutMs?: number // a limit for the whole attempt, instead of a minute per request
+}
+
 // One question, one answer. Used for cleanup, translation and the daily summary.
-export async function chat(settings: Settings, providerId: AiProviderId, system: string, user: string): Promise<string> {
+export async function chat(settings: Settings, providerId: AiProviderId, system: string, user: string, opts: ChatOptions = {}): Promise<string> {
   const p = aiProvider(providerId)
-  const model = modelFor(settings, p)
-  if (p.api === 'apple') return appleRespond(system, user)
+  const model = opts.model || modelFor(settings, p)
+  if (p.api === 'apple') {
+    const reply = appleRespond(system, user)
+    return opts.timeoutMs ? within(reply, opts.timeoutMs, p.name) : reply
+  }
 
   const key = getSecret(p.id)
   if (p.needsKey && !key) throw new AiError(`Add your ${p.name} API key in Connections first.`)
@@ -93,6 +106,8 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
   const memo = `${p.id}:${model}`
   const skip = refused.get(memo) ?? new Set<string>()
 
+  const limit = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : null
+
   for (let attempt = 0; attempt < 3; attempt++) {
     let res: Response
     try {
@@ -100,7 +115,7 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
         method: 'POST',
         headers,
         body: JSON.stringify(buildBody(api, p.id, model, system, user, skip)),
-        signal: AbortSignal.timeout(60_000)
+        signal: limit ?? AbortSignal.timeout(60_000)
       })
     } catch (e) {
       throw networkError(p.name, url, e)

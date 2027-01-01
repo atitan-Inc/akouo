@@ -1,6 +1,6 @@
 // Auto mode: picks which AI model cleans up a dictation, from the language spoken and what the person has.
 // Nothing here calls a service; it only returns what to try, in order.
-import { aiProvider, type AiProviderId } from './providers'
+import { aiProvider, urlFor, type AiProviderId } from './providers'
 import { routeFor, type Candidate } from './routing'
 import type { Settings } from './types'
 
@@ -26,15 +26,10 @@ export function isLoopback(url: string): boolean {
   }
 }
 
-function addressOf(settings: Settings, provider: AiProviderId): string {
-  const p = aiProvider(provider)
-  return (p.editableUrl && settings.ai.baseUrls[p.id]) || p.baseUrl
-}
-
 // Does text sent to this service stay on the computer?
 export function onDevice(settings: Settings, provider: AiProviderId): boolean {
   if (provider === 'apple') return true
-  if (provider === 'local' || provider === 'custom') return isLoopback(addressOf(settings, provider))
+  if (provider === 'local' || provider === 'custom') return isLoopback(urlFor(settings, aiProvider(provider)))
   return false
 }
 
@@ -62,16 +57,24 @@ export function matchInstalled(wanted: string, installed: string[], preferred?: 
   return matches[0] ?? null
 }
 
+// Ollama reads a name without a tag as ":latest".
+const fullName = (provider: AiProviderId, model: string): string => (provider === 'local' && !model.includes(':') ? `${model}:latest` : model)
+
+// Anything but an explicit "any" keeps text on the computer, including a damaged setting.
+const deviceOnly = (settings: Settings): boolean => settings.ai.auto.scope !== 'any'
+
 // The candidate as it would be tried (with the installed model's real name), or null if it can't be used.
 function usable(settings: Settings, { provider, model }: Candidate, available: Available, pinned: boolean): Attempt | null {
-  const { scope, excluded } = settings.ai.auto
-  if (excluded.includes(provider)) return null
-  if (scope === 'device' && !onDevice(settings, provider)) return null
+  if (settings.ai.auto.excluded.includes(provider)) return null
+  if (deviceOnly(settings) && !onDevice(settings, provider)) return null
 
   if (provider === 'local' || provider === 'custom') {
     let installed = provider === 'local' ? available.localModels : available.customModels
-    if (scope === 'device') installed = installed.filter((m) => !runsRemotely(m))
-    const found = matchInstalled(model, installed, pinned ? model : settings.ai.models[provider])
+    if (deviceOnly(settings)) installed = installed.filter((m) => !runsRemotely(m))
+    // A pin names one installed model; a ranked entry names a family.
+    const found = pinned
+      ? installed.find((m) => fullName(provider, m) === fullName(provider, model))
+      : matchInstalled(model, installed, settings.ai.models[provider])
     return found ? { provider, model: found, auto: true } : null
   }
 
@@ -83,14 +86,12 @@ function usable(settings: Settings, { provider, model }: Candidate, available: A
 function usualAttempt(settings: Settings): Attempt | null {
   const { provider, models, auto } = settings.ai
   const model = models[provider] || aiProvider(provider).defaultModel
-  if (auto.on && auto.scope === 'device' && (!onDevice(settings, provider) || runsRemotely(model))) return null
+  if (auto.on && deviceOnly(settings) && (!onDevice(settings, provider) || runsRemotely(model))) return null
   return { provider, model, auto: false }
 }
 
 function sameModel(a: Attempt, b: Attempt): boolean {
-  // Ollama reads a name without a tag as ":latest".
-  const full = (x: Attempt) => (x.provider === 'local' && !x.model.includes(':') ? `${x.model}:latest` : x.model)
-  return a.provider === b.provider && full(a) === full(b)
+  return a.provider === b.provider && fullName(a.provider, a.model) === fullName(b.provider, b.model)
 }
 
 // What to try for one dictation, in order: at most two attempts. Empty means basic cleanup.

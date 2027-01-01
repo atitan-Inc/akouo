@@ -1,4 +1,5 @@
 // Every AI service akouo can talk to, in one place. The UI, the settings and the main process all read this list.
+import type { Settings } from './types'
 
 export type AiProviderId =
   | 'apple'
@@ -291,6 +292,11 @@ export const AI_PROVIDERS: AiProvider[] = [
 
 export function aiProvider(id: string): AiProvider {
   return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[1]
+}
+
+// The address a service is called at: the person's own, where it can be changed.
+export function urlFor(settings: Settings, p: AiProvider): string {
+  return (p.editableUrl && settings.ai.baseUrls[p.id]) || p.baseUrl
 }
 
 // Speech-to-text services for people who don't want to run the model on their computer.
