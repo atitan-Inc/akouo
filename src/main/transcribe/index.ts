@@ -42,10 +42,12 @@ function vocabularyPrompt(settings: Settings): string | undefined {
   return settings.vocabulary.slice(0, 60).join(', ')
 }
 
-// The downloaded speech model that stands in for a cloud service: the chosen one, else any other.
+// The downloaded speech model that stands in for a cloud service: the chosen one, else the most
+// accurate other one, and of two as accurate, the faster and then the larger.
 // An English-only model is no use for other speech.
 function standInModel(settings: Settings): { id: string; path: string } | null {
-  for (const id of [settings.speechModel, ...MODEL_CATALOG.map((m) => m.id)]) {
+  const best = [...MODEL_CATALOG].sort((a, b) => b.accuracy - a.accuracy || b.speed - a.speed || b.sizeMB - a.sizeMB)
+  for (const id of [settings.speechModel, ...best.map((m) => m.id)]) {
     if (id.endsWith('.en') && settings.spokenLanguage !== 'en') continue
     const path = modelPath(id)
     if (path && existsSync(path)) return { id, path }

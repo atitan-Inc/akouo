@@ -31,6 +31,7 @@ const done = 'We should move the meeting to Thursday.'
 const noModel = 'No model on this computer was available, so the basic cleanup was used.'
 const qwen = { provider: 'local', model: 'qwen3:8b' }
 const unreachable = () => new AiError("Couldn't reach Claude. Check your internet connection.", undefined, true)
+const refused = () => new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })
 const asked = () => vi.mocked(chat).mock.calls.map((c) => c[1])
 
 beforeEach(() => {
@@ -56,7 +57,8 @@ describe('choosing who cleans a dictation offline', () => {
 
   it('leaves a usual service that is on this computer as it was', () => {
     const s = settings({ provider: 'local', models: { local: 'llama3.2' } }, { on: false })
-    expect(chooseAttempts(s, 'en', there, { offline: true })).toEqual(chooseAttempts(s, 'en', there))
+    const installed = have({ localModels: ['qwen3:8b', 'llama3.2'] })
+    expect(chooseAttempts(s, 'en', installed, { offline: true })).toEqual(chooseAttempts(s, 'en', installed))
   })
 
   it('still finds a model when the language is not known', () => {
@@ -95,6 +97,36 @@ describe('the last resort offline', () => {
   it('is not used online', () => {
     const s = settings({ models: { local: 'phi4' } }, { on: true, scope: 'device' })
     expect(chooseAttempts(s, 'sv', all)).toEqual([])
+  })
+})
+
+describe('a usual service on the computer that is not there offline', () => {
+  const choose = (provider: 'local' | 'apple', patch: Partial<Available>, auto = false) =>
+    chooseAttempts(settings({ provider, models: { local: 'qwen3:8b' } }, { on: auto }), 'sv', have(patch), { offline: true })
+
+  it('gives way to Apple Intelligence when Ollama is closed', () => {
+    for (const auto of [false, true]) {
+      expect(choose('local', { appleReady: true }, auto)).toEqual([{ provider: 'apple', model: 'system', auto: true }])
+    }
+  })
+
+  it('gives way to an installed model when Apple Intelligence is not ready', () => {
+    for (const auto of [false, true]) {
+      expect(choose('apple', { localModels: ['phi4'] }, auto)).toEqual([{ provider: 'local', model: 'phi4', auto: true }])
+    }
+  })
+
+  it('stays when it is there', () => {
+    expect(choose('local', { appleReady: true, localModels: ['qwen3:8b'] })).toEqual([{ provider: 'local', model: 'qwen3:8b', auto: false }])
+  })
+
+  it('is still tried when there is nothing else', () => {
+    expect(choose('local', {})).toEqual([{ provider: 'local', model: 'qwen3:8b', auto: false }])
+  })
+
+  it('does not change what Auto off does online', () => {
+    const s = settings({ provider: 'local', models: { local: 'qwen3:8b' } })
+    expect(chooseAttempts(s, 'sv', have({ appleReady: true }))).toEqual([{ provider: 'local', model: 'qwen3:8b', auto: false }])
   })
 })
 
@@ -205,7 +237,7 @@ describe('speech-to-text offline', () => {
   })
 
   it('does so when the service cannot be reached', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('fetch failed'))))
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(refused())))
     const result = await transcribe(cloud(), '/a.wav', online)
     expect(result.text).toBe('hello')
     expect(result.note).toContain('couldn’t reach')
@@ -218,7 +250,7 @@ describe('speech-to-text offline', () => {
   })
 
   it('gives the existing error without an engine or a model', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('fetch failed'))))
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(refused())))
     vi.mocked(findEngineBinary).mockReturnValue(null)
     await expect(transcribe(cloud(), '/a.wav', offline)).rejects.toThrow('for transcription')
     vi.mocked(findEngineBinary).mockReturnValue('/engine')
@@ -227,7 +259,7 @@ describe('speech-to-text offline', () => {
   })
 
   it('uses another downloaded model, but not an English-only one for other speech', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('fetch failed'))))
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(refused())))
     vi.mocked(existsSync).mockImplementation((p) => String(p).includes('speech-small.bin'))
     await transcribe(cloud(), '/a.wav', offline)
     expect(vi.mocked(transcribeLocal).mock.lastCall?.[1]).toContain('speech-small.bin')
@@ -235,6 +267,28 @@ describe('speech-to-text offline', () => {
     await expect(transcribe(cloud(), '/a.wav', offline)).rejects.toThrow('for transcription')
     await transcribe(cloud({ spokenLanguage: 'en' }), '/a.wav', offline)
     expect(vi.mocked(transcribeLocal).mock.lastCall?.[1]).toContain('base.en')
+  })
+
+  it('takes the most accurate downloaded model when the chosen one is missing', async () => {
+    const downloaded = ['tiny', 'small', 'large-v3-turbo', 'large-v3'].map((id) => `akouo-speech-${id}.bin`)
+    vi.mocked(existsSync).mockImplementation((p) => downloaded.some((f) => String(p).endsWith(f)))
+    await transcribe(cloud(), '/a.wav', offline)
+    expect(vi.mocked(transcribeLocal).mock.lastCall?.[1]).toContain('speech-large-v3-turbo.bin')
+  })
+
+  it('shows the real error for an address that cannot be used', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to parse URL from x', { cause: { code: 'ERR_INVALID_URL' } }))))
+    const s = cloud({ transcription: { provider: 'custom', model: 'x', baseUrl: 'not an address' } })
+    await expect(transcribe(s, '/a.wav', online)).rejects.toThrow('parse URL')
+    expect(transcribeLocal).not.toHaveBeenCalled()
+  })
+
+  it('does not show a key that cannot be sent', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Headers.append: "Bearer sk-1" is an invalid header value.'))))
+    const error = await transcribe(cloud(), '/a.wav', online).catch((e: Error) => e)
+    expect((error as Error).message).toContain('API key')
+    expect((error as Error).message).not.toContain('sk-1')
+    expect(transcribeLocal).not.toHaveBeenCalled()
   })
 
   it('leaves a speech server on this computer alone', async () => {

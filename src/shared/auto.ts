@@ -123,14 +123,25 @@ export function chooseAttempts(settings: Settings, language: string, available: 
 
   // Offline is "only models on my computer", with Auto, for this one dictation.
   const here: Settings = { ...settings, ai: { ...settings.ai, auto: { ...settings.ai.auto, on: true, scope: 'device' } } }
-  // With Auto off, a usual service that is already on this computer carries on as it does online.
   const usual = usualAttempt(here)
-  if (!settings.ai.auto.on && usual) return [usual]
+  const ready = !!usual && isThere(usual, available)
+  // With Auto off, a usual service that is already on this computer carries on as it does online.
+  if (usual && ready && !settings.ai.auto.on) return [usual]
   // An unknown language still gets a model on the computer, from the list for every other language.
-  const attempts = ranked(here, language, available, skip, DEFAULT_ROUTE)
+  // A usual service that isn't there (closed, not ready) makes way for one that is.
+  const attempts = ranked(here, language, available, skip, DEFAULT_ROUTE).filter((a) => ready || !usual || !sameModel(a, usual))
   if (attempts.length) return attempts
   const any = lastResort(here, available, skip)
-  return any ? [any] : []
+  if (any) return [any]
+  // Nothing else: the usual service is still tried, in case it answers after all.
+  return usual ? [usual] : []
+}
+
+// Is this on-computer model there to be asked right now?
+function isThere({ provider, model }: Attempt, available: Available): boolean {
+  if (provider === 'apple') return available.appleReady
+  const installed = provider === 'local' ? available.localModels : available.customModels
+  return installed.some((m) => fullName(provider, m) === fullName(provider, model))
 }
 
 // Offline, when no list names anything there is: whatever model is on the computer. The person's own

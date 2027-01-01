@@ -354,3 +354,42 @@ describe('languages reported by a speech server', () => {
     expect(normalizeLanguage(undefined)).toBeUndefined()
   })
 })
+
+describe('what counts as not reaching a service', () => {
+  const settings = withDefaults({})
+  const failure = async (fetch: () => Promise<Response>) => {
+    keys.openai = 'sk-test'
+    vi.stubGlobal('fetch', vi.fn(fetch))
+    return (await chat(settings, 'openai', 's', 'u').catch((e) => e)) as { message: string; unreachable?: boolean }
+  }
+  const failed = (code: string) => async () => Promise.reject(new TypeError('fetch failed', { cause: { code } }))
+
+  it('is a network failure', async () => {
+    for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']) {
+      expect((await failure(failed(code))).unreachable, code).toBe(true)
+    }
+    expect((await failure(async () => Promise.reject(new Error('net::ERR_INTERNET_DISCONNECTED')))).unreachable).toBe(true)
+  })
+
+  it('is not an address that cannot be used, or a slow answer', async () => {
+    const bad = await failure(failed('ERR_INVALID_URL'))
+    expect(bad.unreachable).toBeFalsy()
+    expect(bad.message).toContain('Check the address')
+    expect((await failure(async () => Promise.reject(new DOMException('slow', 'TimeoutError')))).unreachable).toBeFalsy()
+  })
+
+  it('is a connection that drops while the reply is read', async () => {
+    const dropped = await failure(async () => {
+      const body = new ReadableStream({ pull: (c) => c.error(new TypeError('terminated')) })
+      return new Response(body, { status: 200 })
+    })
+    expect(dropped.unreachable).toBe(true)
+    expect(dropped.message).toBe('The connection to ChatGPT dropped before the whole reply arrived.')
+  })
+
+  it('is not an error reply whose words are lost on the way', async () => {
+    const answered = await failure(async () => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError('terminated')) }), { status: 500 }))
+    expect(answered.message).toContain('error 500')
+    expect(answered.unreachable).toBeFalsy()
+  })
+})

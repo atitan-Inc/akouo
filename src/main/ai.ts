@@ -2,6 +2,7 @@ import { isLoopback } from '@shared/auto'
 import { aiProvider, urlFor, type AiProvider, type AiProviderId } from '@shared/providers'
 import type { Settings, TestResult } from '@shared/types'
 import { appleRespond, appleStatus } from './apple'
+import { networkFailed, unsendable } from './network'
 import { getSecret } from './store'
 
 export class AiError extends Error {
@@ -35,18 +36,18 @@ export function stayHere(url: string): { redirect: 'error' } | Record<string, ne
   return isLoopback(url) ? { redirect: 'error' } : {}
 }
 
-export const timedOut = (e: unknown): boolean => ['TimeoutError', 'AbortError'].includes((e as Error)?.name)
-
 function networkError(service: string, url: string, e: unknown): AiError {
   const local = /localhost|127\.0\.0\.1/.test(url)
   if (isLoopback(url) && /redirect/i.test(`${(e as Error)?.message} ${((e as Error)?.cause as Error)?.message}`))
     return new AiError(`${service} at ${url} tried to pass the request on to another address, so akouo stopped. Nothing was sent there.`)
+  const reason = unsendable(e)
+  if (reason) return new AiError(`Couldn't send the request to ${service}. Check the address and API key in Connections. (${reason})`)
   return new AiError(
     local
       ? `Couldn't reach ${service} at ${url}. Make sure the app (for example Ollama or LM Studio) is open.`
       : `Couldn't reach ${service}. Check your internet connection. (${(e as Error).message})`,
     undefined,
-    !timedOut(e) // a slow answer is not a missing network
+    networkFailed(e) // a slow answer is not a missing network
   )
 }
 
@@ -100,6 +101,18 @@ function within(reply: Promise<string>, ms: number, service: string): Promise<st
   return Promise.race([reply, late]).finally(() => clearTimeout(timer))
 }
 
+// Reads the reply. A connection lost part-way is a network failure like any other; a slow reply is not.
+async function readReply<T>(service: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (e) {
+    if (e instanceof SyntaxError) throw e // it all arrived, but it isn't what was expected
+    const slow = (e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError'
+    if (slow) throw new AiError(`${service} took too long.`)
+    throw new AiError(`The connection to ${service} dropped before the whole reply arrived.`, undefined, true)
+  }
+}
+
 export interface ChatOptions {
   model?: string // instead of the model chosen in Connections
   timeoutMs?: number // a limit for the whole attempt, instead of a minute per request
@@ -142,7 +155,8 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
       throw networkError(p.name, url, e)
     }
     if (!res.ok) {
-      const text = await res.text()
+      // The service has answered: an error reply stays one even if its words are lost.
+      const text = await res.text().catch(() => '')
       const param = res.status === 400 ? rejectedParam(text) : null
       if (param && param !== 'max_tokens' && !skip.has(param)) {
         // The model doesn't take this setting: leave it out and ask again.
@@ -155,11 +169,11 @@ export async function chat(settings: Settings, providerId: AiProviderId, system:
     // Half a sentence is worse than none: a cut-off reply counts as a failed attempt.
     const cutOff = () => new AiError(`${p.name}’s reply was cut off.`)
     if (api === 'anthropic') {
-      const data = (await res.json()) as { content?: { type: string; text?: string }[]; stop_reason?: string }
+      const data = (await readReply(p.name, () => res.json())) as { content?: { type: string; text?: string }[]; stop_reason?: string }
       if (data.stop_reason === 'max_tokens') throw cutOff()
       return (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('')
     }
-    const data = (await res.json()) as {
+    const data = (await readReply(p.name, () => res.json())) as {
       choices?: { finish_reason?: string; message?: { content?: string | { type?: string; text?: string }[] } }[]
     }
     if (data.choices?.[0]?.finish_reason === 'length') throw cutOff()
