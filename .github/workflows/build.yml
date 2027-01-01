@@ -63,7 +63,14 @@ jobs:
             echo "::error::Only $count of 5 signing secrets are set. Missing:$missing"
             exit 1
           fi
-      # The secret values are given to this step only.
+      # When signing, the app's own code is built here, in a step that is not given the secrets.
+      - name: Build the app
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          node -e "require('fs').mkdirSync('bin',{recursive:true})"
+          node scripts/setup-hands.mjs --strict
+          npx electron-vite build
+      # The secret values are given to this step only. When signing, it runs electron-builder and Apple's tools, nothing else.
       - name: Build installer
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
@@ -83,10 +90,21 @@ jobs:
           (umask 077; printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$key")
           export CSC_LINK="$MAC_CERT_P12_BASE64" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
           export APPLE_API_KEY="$key" APPLE_API_KEY_ID="$SECRET_API_KEY_ID" APPLE_API_ISSUER="$SECRET_API_ISSUER"
-          npm run dist:mac -- --publish never -c.dmg.sign=true
+          # forceCodeSigning: stop rather than ship an unsigned app if the certificate can't be used.
+          npx electron-builder --mac --publish never -c.dmg.sign=true -c.mac.forceCodeSigning=true
           # electron-builder notarizes the app; the disk image around it needs its own ticket.
           dmg=dist/akouo-mac-apple-silicon.dmg
-          xcrun notarytool submit "$dmg" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          notary=(--key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
+          result="$(xcrun notarytool submit "$dmg" "${notary[@]}" --wait --timeout 30m --output-format json)" || true
+          echo "$result"
+          read_json() { node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{try{console.log(JSON.parse(s)[process.argv[1]]||"")}catch{console.log("")}})' "$1"; }
+          id="$(printf '%s' "$result" | read_json id)"
+          status="$(printf '%s' "$result" | read_json status)"
+          if [ "$status" != "Accepted" ]; then
+            echo "::error::Apple did not accept the disk image within 30 minutes (status: ${status:-unknown}). Apple's log follows."
+            if [ -n "$id" ]; then xcrun notarytool log "$id" "${notary[@]}" || true; fi
+            exit 1
+          fi
           xcrun stapler staple "$dmg"
       - name: Check the signature and notarization
         if: steps.signing.outputs.signed == 'true'

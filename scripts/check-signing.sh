@@ -19,6 +19,8 @@ fi
 
 echo "› Asking Gatekeeper…"
 spctl --assess --type execute --verbose=2 "$APP"
+# The disk image is what people download and open, so Gatekeeper is asked about it too.
+spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 
 echo "› Checking Apple's notarization tickets…"
 xcrun stapler validate "$APP"

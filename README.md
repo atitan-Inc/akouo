@@ -75,7 +75,9 @@ Because each build is a new copy, macOS may ask again for **Microphone** and **A
 npm run dist:mac        # or dist:win / dist:linux
 ```
 
-Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. To build on a Mac that has no Developer ID certificate, use `npm run app:mac`, or add `-- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false` to `npm run dist:mac`. The Windows installer adds a desktop shortcut.
+**On a Mac without a Developer ID certificate, plain `npm run dist:mac` leaves the app unsigned, and macOS may refuse to open it:** use `npm run app:mac`, or run `npm run dist:mac -- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false`.
+
+Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. The Windows installer adds a desktop shortcut.
 
 ## How it works
 
