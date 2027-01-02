@@ -8,7 +8,7 @@
 
 **Speak, mouth, sign or point.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
 
-akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation is the exception: it sends a short clip to the AI service you connect.
+akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation sends a short clip to OpenAI, and AI cleanup or cloud speech-to-text, if you turn them on, use the service you pick. The downloadable app also shares silent dictation clips with aTitan unless you turn that off: see [Privacy and training data](#privacy-and-training-data).
 
 - **Dictate anywhere.** Hold **fn, control, option or cmd** (or any key you pick) to talk, or press **Ctrl/⌘ + Shift + Space** to start and stop hands-free. **Esc** cancels.
 - **Dictate silently.** Mouth the words without a sound and akouo reads your lips with the camera, using OpenAI and your own API key.
