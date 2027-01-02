@@ -41,6 +41,8 @@ final class Output {
     private var buttons: Set<String> = []
     private var keys: [String] = []  // held, in order
     private var clicks = (count: 0, at: -Double.infinity, point: CGPoint.zero)
+    /// macOS only brings a clicked window forward if the click has a number of its own, as a real mouse's do.
+    private var number = Int64.random(in: 1_000...30_000)
     private var heard = now(), ticked = now()
     private var looked = (point: CGPoint.zero, at: 0.0)
     private var reported = (at: 0.0, text: "")
@@ -139,6 +141,7 @@ final class Output {
             let again = now() - clicks.at < Self.doubleClick.time
                 && hypot(position.x - clicks.point.x, position.y - clicks.point.y) < Self.doubleClick.slop
             clicks = (left && again ? clicks.count + 1 : 1, left ? now() : -.infinity, position)
+            number += 1
             buttons.insert(button)
         }
         mouse(left ? (down ? .leftMouseDown : .leftMouseUp) : (down ? .rightMouseDown : .rightMouseUp), left ? .left : .right)
@@ -148,7 +151,10 @@ final class Output {
     private func mouse(_ type: CGEventType, _ button: CGMouseButton) {
         if dry { return type == .mouseMoved ? () : say(["did": "mouse \(type.rawValue) clicks \(clicks.count)"]) }
         let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: position, mouseButton: button)
-        if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks.count)) }
+        if type != .mouseMoved {
+            e?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks.count))
+            e?.setIntegerValueField(.mouseEventNumber, value: number)
+        }
         e?.flags = Keys.flags(held: keys)
         e?.post(tap: .cghidEventTap)
     }
