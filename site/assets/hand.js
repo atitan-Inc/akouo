@@ -382,7 +382,7 @@ const USUAL = { point: 'move', pinchIndex: 'left', pinchMiddle: 'right', twoFing
 function taught(shape, turning, p) {
   if (turning) return { pose: POSES[shape], on: 1, turn: 22 * wave(p), flip: 180 * during(p, 0.3, 0.9, 0.22) }
   if (shape === 'point') return { pose: pointing(p, 1), on: 1 } // training asks for the whole gap
-  if (shape === 'thumb') return { pose: POSES.thumb, on: 1, turn: 12 + wave(p) * 62 }
+  if (shape === 'thumb') return { pose: POSES.thumb, on: 1, turn: wave(p) * 42 }
   return held(shape)(p)
 }
 
@@ -427,7 +427,7 @@ export function draw(canvas, options, p) {
     box(c, x, y, sw, sh, 12, null, ink)
   }
   const both = gesture === 'bothPinch'
-  if (shape) pair(72, 118, 66)
+  if (shape) pair(80, 118, 62)
   else if (icon) both ? pair(27, 62, 31) : hand(side, 50, 66, 41)
   else if (both) {
     screen(W / 2 - 66, 34, 132, 100)
