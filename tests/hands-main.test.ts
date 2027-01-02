@@ -4,7 +4,7 @@ import { mkdtempSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { features } from '../src/shared/hands/geometry'
+import { toRow } from '../src/shared/hands/taught'
 import type { HandsSettings } from '../src/shared/hands/map'
 import type { HandsFrame, HandsView } from '../src/shared/hands/messages'
 import { DEFAULT_SETTINGS, withDefaults } from '../src/shared/defaults'
@@ -24,12 +24,12 @@ vi.mock('node:child_process', () => ({
     return child
   }
 }))
-const { HandMouse, cleanSamples, desktopShortcuts } = await import('../src/main/hands')
+const { HandMouse, desktopShortcuts } = await import('../src/main/hands')
 
 const POINT = { out: ['index' as const], thumb: [1.1, -1.2] as [number, number] }
 const PINCH = { out: ['index' as const, 'middle' as const, 'ring' as const, 'little' as const], thumb: [0.3, -1.95] as [number, number] }
 const PALM = { out: ['index' as const, 'middle' as const, 'ring' as const, 'little' as const], thumb: [1.3, -0.9] as [number, number] }
-const rows = (o: Parameters<typeof makeHand>[0]) => Array.from({ length: 30 }, () => features(makeHand(o)))
+const rows = (o: Parameters<typeof makeHand>[0]) => Array.from({ length: 30 }, () => toRow(makeHand(o)))
 const SAMPLES = { point: rows(POINT), pinchIndex: rows(PINCH) }
 const ON: HandsSettings = { ...DEFAULT_SETTINGS.hands, enabled: true }
 
@@ -65,7 +65,7 @@ beforeEach(() => {
   t = 0
 })
 async function running() {
-  writeFileSync(file, JSON.stringify({ version: 1, samples: SAMPLES }))
+  writeFileSync(file, JSON.stringify({ version: 2, taught: { right: SAMPLES } }))
   const mouse = make()
   mouse.apply(ON)
   await settled()
@@ -118,9 +118,9 @@ describe('hand mouse in the background', () => {
     show(500, makeHand(POINT))
     expect(frames.length).toBeGreaterThan(10)
     expect(helper().got.some((c) => c.events)).toBe(false)
-    expect(mouse.saveTraining({ point: SAMPLES.point })).toBe(false)
+    expect(mouse.saveTraining({ right: { point: SAMPLES.point } })).toBe(false)
     expect(existsSync(file)).toBe(false)
-    expect(mouse.saveTraining(SAMPLES)).toBe(true)
+    expect(mouse.saveTraining({ right: SAMPLES })).toBe(true)
     mouse.watch('off')
     await settled()
     expect(mouse.status()).toMatchObject({ trained: true, running: true, shapes: ['point', 'pinchIndex'] })
@@ -148,7 +148,7 @@ describe('hand mouse in the background', () => {
   it('starts the helper again if it dies, and quits it when switched off', async () => {
     vi.useFakeTimers()
     try {
-      writeFileSync(file, JSON.stringify({ version: 1, samples: SAMPLES }))
+      writeFileSync(file, JSON.stringify({ version: 2, taught: { right: SAMPLES } }))
       const mouse = make()
       mouse.apply(ON)
       await vi.advanceTimersByTimeAsync(1)
@@ -168,7 +168,7 @@ describe('hand mouse in the background', () => {
 
   it('starts dictation with the palm, and tries again if it was refused', async () => {
     const palm = makeHand({ ...PALM, side: 'left', at: [1.3, 0.7] })
-    writeFileSync(file, JSON.stringify({ samples: { ...SAMPLES, palm: rows(PALM) } }))
+    writeFileSync(file, JSON.stringify({ taught: { right: { ...SAMPLES, palm: rows(PALM) } } }))
     const mouse = make()
     mouse.apply(ON)
     await settled()
@@ -201,7 +201,6 @@ describe('hand mouse in the background', () => {
     const mouse = make()
     mouse.apply(ON)
     expect(mouse.status().trained).toBe(false)
-    expect(cleanSamples({ point: [[1, 2], [1], ['a', 2], null], nonsense: [[1, 2]] })).toEqual({ point: [[1, 2]] })
   })
 
   it('keeps hand mouse settings from older versions of akouo off', () => {

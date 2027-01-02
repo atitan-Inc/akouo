@@ -3,7 +3,7 @@ import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
 import type { HandsFrame, HandsStatus, HandsView, HandsWatch } from '@shared/hands/messages'
-import type { Samples } from '@shared/hands/shapes'
+import type { Taught } from '@shared/hands/taught'
 import type { Frame, Library } from '@shared/signs/types'
 import type { RestartAnswer, RestartRefusal, UpdateStatus } from '@shared/updates'
 import type {
@@ -87,7 +87,7 @@ const api = {
     pickApp: (): Promise<{ path: string; name: string } | null> => ipcRenderer.invoke('hands:pickApp'),
     // Whether macOS's own shortcuts for changing desktop are on.
     desktopKeys: (): Promise<boolean> => ipcRenderer.invoke('hands:desktopKeys'),
-    saveTraining: (samples: Samples): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', samples),
+    saveTraining: (taught: Taught): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', taught),
     onView: (cb: (v: HandsView | null) => void) => on('hands:view', cb)
   },
   signs: {

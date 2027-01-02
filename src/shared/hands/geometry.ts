@@ -9,8 +9,8 @@ const INDEX_TIP = 8
 const MIDDLE_BASE = 9
 const MIDDLE_TIP = 12
 const LITTLE_BASE = 17
-/** Tip and middle joint of the index, middle, ring and little fingers. */
-const FINGERS = [[8, 6], [12, 10], [16, 14], [20, 18]] as const
+/** Knuckles of the index, middle, ring and little fingers. Their other joints follow. */
+const FINGERS = [5, 9, 13, 17] as const
 
 // z is a guess from some trackers and missing from others, so it is not used.
 const apart = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -28,13 +28,22 @@ export function anchor({ points: p }: HandFrame): [number, number] {
 export const indexGap = (h: HandFrame) => apart(h.points[THUMB_TIP], h.points[INDEX_TIP]) / handSize(h)
 export const middleGap = (h: HandFrame) => apart(h.points[THUMB_TIP], h.points[MIDDLE_TIP]) / handSize(h)
 
+/**
+ * 1 for a straight finger, about 0.3 for a curled one. From its own joints only: a straight line stays
+ * straight however the hand is turned or tilted. `base` is its knuckle.
+ */
+export function straightness({ points: p }: HandFrame, base: number): number {
+  const along = apart(p[base], p[base + 1]) + apart(p[base + 1], p[base + 2]) + apart(p[base + 2], p[base + 3])
+  return apart(p[base], p[base + 3]) / (along || 1)
+}
+
 /** Numbers describing the hand's shape, whichever hand it is and wherever it is. */
 export function features(h: HandFrame): number[] {
   const p = h.points
   const size = handSize(h)
   return [
-    ...FINGERS.map(([tip]) => apart(p[tip], p[WRIST]) / size),
-    ...FINGERS.map(([tip, mid]) => (apart(p[tip], p[WRIST]) - apart(p[mid], p[WRIST])) / size),
+    ...FINGERS.map((base) => apart(p[base + 3], p[WRIST]) / size),
+    ...FINGERS.map((base) => straightness(h, base)),
     indexGap(h),
     middleGap(h),
     apart(p[INDEX_TIP], p[MIDDLE_TIP]) / size,
@@ -49,9 +58,11 @@ export function thumbAngle({ points: p }: HandFrame): number {
   return (Math.atan2(-y, Math.abs(x)) * 180) / Math.PI
 }
 
-/** Whether the camera sees the palm rather than the back of the hand. */
-export function palmFacing({ side, points: p }: HandFrame): boolean {
-  const [w, i, l] = [p[WRIST], p[INDEX_BASE], p[LITTLE_BASE]]
-  const turn = (i[0] - w[0]) * (l[1] - w[1]) - (i[1] - w[1]) * (l[0] - w[0])
-  return side === 'right' ? turn < 0 : turn > 0
+/** Near 0 for a hand seen edge-on. Below 0 for a right palm or the back of a left hand, above 0 for the others. */
+export function palmTurn(h: HandFrame): number {
+  const [w, i, l] = [h.points[WRIST], h.points[INDEX_BASE], h.points[LITTLE_BASE]]
+  return ((i[0] - w[0]) * (l[1] - w[1]) - (i[1] - w[1]) * (l[0] - w[0])) / handSize(h) ** 2
 }
+
+/** Whether the camera sees the palm rather than the back, going by this picture alone. */
+export const palmFacing = (h: HandFrame) => (h.side === 'right' ? palmTurn(h) < 0 : palmTurn(h) > 0)

@@ -1,9 +1,10 @@
 // Turns what two hands are doing into commands, using the gesture map. Times are in ms.
 //
 // The camera's picture is not mirrored, so a hand moving to the user's right moves left in it.
-import type { Frame, HandFrame } from '../signs/types'
+import type { HandFrame } from '../signs/types'
+import type { TrackedHand } from './track'
 import { anchor, handSize, palmFacing, thumbAngle } from './geometry'
-import { bindingFor, holdFor, type Action, type Gesture, type GestureMap, type Side } from './map'
+import { bindingFor, holdFor, shapeOf, type Action, type Gesture, type GestureMap, type Side } from './map'
 import type { Shape } from './shapes'
 
 export type HandEvent =
@@ -71,6 +72,7 @@ interface Waiting { gesture: Gesture | 'finish'; until: number; from: [number, n
 class Hand {
   shape: Shape | null = null
   raw: Shape | null = null
+  palm = true
   at: [number, number] = [0, 0] // smoothed
   before: [number, number] = [0, 0]
   size = 1
@@ -126,8 +128,8 @@ export class Controller {
   constructor(private reader: Reader, private map: GestureMap) {}
 
   /** What each hand is settled in, and how far it is from center, for drawing. */
-  get now(): Record<Side, { shape: Shape | null; push: [number, number]; scrolling: boolean }> {
-    const look = (h: Hand) => ({ shape: h.shape, push: offset(h), scrolling: h.thumb.mode === 'scroll' })
+  get now(): Record<Side, { shape: Shape | null; palm: boolean; push: [number, number]; scrolling: boolean }> {
+    const look = (h: Hand) => ({ shape: h.shape, palm: h.palm, push: offset(h), scrolling: h.thumb.mode === 'scroll' })
     return { left: look(this.hands.left), right: look(this.hands.right) }
   }
 
@@ -138,7 +140,7 @@ export class Controller {
     return out
   }
 
-  update(frame: Frame): Output {
+  update(frame: { t: number; hands: TrackedHand[] }): Output {
     const out = idle()
     for (const side of ['left', 'right'] as const) {
       const hand = this.hands[side]
@@ -147,13 +149,14 @@ export class Controller {
         if (frame.t - hand.seen > LOST) this.forget(side, out)
         continue
       }
+      const turned = this.turn(hand, seen.palm ?? palmFacing(seen))
       const firmness = (shape: Shape | null) => (shape === 'pinchIndex' || shape === 'pinchMiddle' ? this.bound(hand, shape)?.firmness : undefined)
       const changed = hand.see(seen, frame.t, (current) => {
         const shape = this.unlessUnused(hand, this.reader.read(seen, current))
         const firm = firmness(shape)
         return firm ? this.unlessUnused(hand, this.reader.read(seen, current, firm)) : shape
       })
-      if (changed) this.change(hand, frame.t, out)
+      if (changed || turned) this.change(hand, frame.t, out)
       this.during(hand, seen, frame.t, out)
     }
     this.window(out)
@@ -203,7 +206,14 @@ export class Controller {
   }
 
   private bound(hand: Hand, gesture: Gesture) {
-    return bindingFor(this.map, hand.side, gesture)
+    return bindingFor(this.map, hand.side, gesture, hand.palm)
+  }
+
+  /** True if showing the other side of the hand now means something else. */
+  private turn(hand: Hand, palm: boolean): boolean {
+    if (hand.palm === palm) return false
+    hand.palm = palm
+    return !!hand.shape && this.map.some((b) => b.hand === hand.side && b.facing && shapeOf(b.gesture) === hand.shape)
   }
 
   private forget(side: Side, out: Output): void {
@@ -280,7 +290,7 @@ export class Controller {
   }
 
   private during(hand: Hand, seen: HandFrame, t: number, out: Output): void {
-    this.wait(hand, seen, t, out)
+    this.wait(hand, t, out)
     // While the hand is changing shape everything holds still, which keeps taps from slipping.
     const steady = hand.raw === hand.shape || (hand.raw === null && hand.dragging)
     if (!steady) return
@@ -311,7 +321,7 @@ export class Controller {
     }
   }
 
-  private wait(hand: Hand, seen: HandFrame, t: number, out: Output): void {
+  private wait(hand: Hand, t: number, out: Output): void {
     const { waiting } = hand
     if (!waiting || hand.raw !== hand.shape) return
     if (waiting.gesture === 'finish') {
@@ -325,7 +335,7 @@ export class Controller {
     // A raised palm is an everyday movement, so this one must face the camera and keep still.
     if (binding.gesture === 'palm' && binding.action.kind === 'dictate') {
       const drift = Math.hypot(hand.at[0] - waiting.from[0], hand.at[1] - waiting.from[1]) / hand.size
-      if (drift > STILL || !palmFacing(seen)) {
+      if (drift > STILL || (!hand.palm && binding.facing !== 'back')) {
         hand.waiting = { ...waiting, until: t + holdFor(binding), from: hand.at }
         return
       }

@@ -1,6 +1,6 @@
 // Settings → Hand mouse
 import { useEffect, useState } from 'react'
-import { BOTH_GESTURES, GESTURES, canHold, choices, holdFor, mapFor, rebind, shapeOf, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
+import { BOTH_GESTURES, GESTURES, canHold, choices, holdFor, mapFor, rebind, shapeOf, sidesOf, steerWith, type Action, type Binding, type Facing, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus } from '@shared/hands/messages'
 import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
@@ -12,10 +12,12 @@ import { HandTraining } from './HandTraining'
 import { Notice, Row, Select, Toggle } from './ui'
 
 /** Whether a hand is making this gesture right now. */
-export function making(gesture: Gesture, hand: Binding['hand'], f: Pick<HandsFrame, 'shapes' | 'scrolling'> | null): boolean {
+export function making({ gesture, hand, facing }: Binding, f: HandsFrame | null): boolean {
   if (hand === 'both') return f?.shapes.left === 'pinchIndex' && f.shapes.right === 'pinchIndex'
   const shape = f?.shapes[hand]
   if (!f || !shape) return false
+  const palm = f.hands.find((h) => h.side === hand)?.palm
+  if (facing && palm !== undefined && (facing === 'palm') !== palm) return false
   if (gesture === 'thumbSide') return shape === 'thumb' && f.scrolling[hand]
   if (gesture === 'thumbUp') return shape === 'thumb' && !f.scrolling[hand]
   return shape === shapeOf(gesture)
@@ -141,18 +143,22 @@ export function HandMouseSection() {
       <div className="hands-maps">
         {hands.map((hand) => (
           <Group key={hand} title={t(`hands.${hand}Hand` as StringKey)}>
-            {(hand === 'both' ? BOTH_GESTURES : GESTURES).map((gesture) => {
-              const binding = map.find((b) => b.hand === hand && b.gesture === gesture) ?? { hand, gesture, action: { kind: 'none' } }
-              const id = `${hand} ${gesture}`
+            {(hand === 'both' ? BOTH_GESTURES : GESTURES).flatMap((gesture) => sidesOf(map, hand, gesture)).map((binding) => {
+              const { gesture } = binding
+              const name = (b: Binding) => `${b.hand} ${b.gesture} ${b.facing ?? ''}`
+              const id = name(binding)
               return (
                 <GestureRow
                   key={id}
                   binding={binding}
-                  on={making(gesture, hand, frame)}
+                  on={making(binding, frame)}
                   open={editing === id}
                   taught={!status?.trained || status.shapes.includes(shapeOf(gesture))}
                   onOpen={() => setEditing(editing === id ? '' : id)}
-                  onChange={(b) => void update({ hands: rebind(h, b) })}
+                  onChange={(b) => {
+                    setEditing(name(b)) // stays open when it is split by side
+                    void update({ hands: rebind(h, b) })
+                  }}
                 />
               )
             })}
@@ -174,7 +180,7 @@ function GestureRow({ binding: b, on, open, onOpen, taught, onChange }: { bindin
   return (
     <>
       <button className={`hands-gesture ${on ? 'on' : ''} ${action.kind === 'none' ? 'unset' : ''}`} aria-expanded={open} onClick={onOpen}>
-        <span>{t(`hands.gesture.${gesture}` as StringKey)}</span>
+        <span>{t(`hands.gesture.${gesture}` as StringKey)}{b.facing && `, ${t(`hands.${b.facing}`)}`}</span>
         <b>{action.kind === 'none' ? nothing : label(action)}</b>
       </button>
       {open && <GestureEditor binding={b} nothing={nothing} taught={taught} onChange={onChange} />}
@@ -214,6 +220,16 @@ function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Bin
         />
       </label>
       {!taught && action.kind !== 'none' && <Notice kind="warn">{t('hands.untaught')}</Notice>}
+      {b.hand !== 'both' && (action.kind !== 'none' || b.facing) && (
+        <label>
+          {t('hands.facing')}
+          <Select<Facing | ''>
+            value={b.facing ?? ''}
+            options={[{ value: '', label: t('hands.facing.any') }, { value: 'palm', label: t('hands.facing.palm') }, { value: 'back', label: t('hands.facing.back') }]}
+            onChange={(v) => onChange({ ...b, facing: v || undefined })}
+          />
+        </label>
+      )}
       {action.kind === 'app' && (
         <label>
           {t('hands.app')}

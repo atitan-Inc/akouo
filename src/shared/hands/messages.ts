@@ -1,7 +1,7 @@
 // What the background app tells its windows about hand mouse.
-import type { Frame } from '../signs/types'
 import type { Side } from './map'
 import type { Shape } from './shapes'
+import type { TrackedHand } from './track'
 
 export interface HandsStatus {
   available: boolean // this computer has the helper
@@ -13,7 +13,9 @@ export interface HandsStatus {
 }
 /** 'pause' is training with the camera off. */
 export type HandsWatch = 'off' | 'look' | 'train' | 'pause'
-export interface HandsFrame extends Frame {
+export interface HandsFrame {
+  t: number
+  hands: TrackedHand[]
   shapes: Record<Side, Shape | null>
   scrolling: Record<Side, boolean>
 }

@@ -124,6 +124,7 @@ function createOverlay() {
 
 // Made the first time hand mouse needs it. Clicks go through it.
 function showHands(view: HandsView | null) {
+  if (handsWindow?.isDestroyed()) return // akouo is quitting
   if (!view) return handsWindow?.hide()
   const { bounds } = screen.getDisplayNearestPoint({ x: Math.round(view.cursor[0]), y: Math.round(view.cursor[1]) })
   if (!handsWindow) {
@@ -169,7 +170,7 @@ const hands = new HandMouse({
   file: () => join(dataDir(), 'hands.json'),
   prepareCamera,
   onStatus: (s) => broadcast('hands:status', s),
-  onFrame: (f) => mainWindow?.webContents.send('hands:frame', f),
+  onFrame: (f) => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('hands:frame', f),
   dictate: (what) => {
     if (what === 'start') dictation.start()
     else if (what === 'finish') dictation.stop()

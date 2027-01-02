@@ -25,11 +25,13 @@ export type Action =
   | { kind: 'close' } // closes the front window
   | { kind: 'none' }
 
+export type Facing = 'palm' | 'back'
 export interface Binding {
   hand: Side | 'both'
   gesture: Gesture
   action: Action
   firmness?: number // pinches: above 1 asks for a closer touch
+  facing?: Facing // only with this side to the camera; either if missing
   holdMs?: number // how long the gesture must be held first
 }
 export type GestureMap = Binding[]
@@ -69,8 +71,17 @@ export function preset(name: Preset, steering: Side): GestureMap {
   ]
 }
 
-export function bindingFor(map: GestureMap, hand: Binding['hand'], gesture: Gesture): Binding | undefined {
-  return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys) && !(b.action.kind === 'app' && !b.action.path))
+export function bindingFor(map: GestureMap, hand: Binding['hand'], gesture: Gesture, palm?: boolean): Binding | undefined {
+  const shows = (b: Binding) => !b.facing || palm === undefined || (b.facing === 'palm') === palm
+  return map.find((b) => b.hand === hand && b.gesture === gesture && shows(b) && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys) && !(b.action.kind === 'app' && !b.action.path))
+}
+
+/** A gesture's bindings as the user sees them: one, or one for each side of the hand. */
+export function sidesOf(map: GestureMap, hand: Binding['hand'], gesture: Gesture): Binding[] {
+  const found = map.filter((b) => b.hand === hand && b.gesture === gesture)
+  const unset: Binding = { hand, gesture, action: { kind: 'none' } }
+  if (!found.some((b) => b.facing)) return [found[0] ?? unset]
+  return (['palm', 'back'] as const).map((facing) => found.find((b) => b.facing === facing) ?? { ...unset, facing })
 }
 
 /** The trained shape a gesture starts from. */
@@ -106,7 +117,8 @@ export function holdFor(b: Binding): number {
 
 /** The same settings with one gesture changed. That makes the map the user's own. */
 export function rebind(h: HandsSettings, binding: Binding): HandsSettings {
-  const rest = mapFor(h).filter((b) => b.hand !== binding.hand || b.gesture !== binding.gesture)
+  const clash = (b: Binding) => b.hand === binding.hand && b.gesture === binding.gesture && (!b.facing || !binding.facing || b.facing === binding.facing)
+  const rest = mapFor(h).filter((b) => !clash(b))
   return { ...h, preset: 'custom', map: [...rest, binding] }
 }
 

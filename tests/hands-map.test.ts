@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../src/shared/defaults'
 import { Controller, type HandEvent } from '../src/shared/hands/controller'
-import { GESTURES, bindingFor, canHold, choices, holdFor, mapFor, preset, rebind, steerWith, type Binding } from '../src/shared/hands/map'
+import { GESTURES, bindingFor, canHold, choices, holdFor, mapFor, preset, rebind, sidesOf, steerWith, type Binding } from '../src/shared/hands/map'
 import type { Shape } from '../src/shared/hands/shapes'
-import { makeHand } from './hands-helpers'
+import { flipped, makeHand } from './hands-helpers'
 
 const START = DEFAULT_SETTINGS.hands
 function play(binding: Omit<Binding, 'hand'>, steps: [Shape | null, number][]): HandEvent[] {
@@ -94,5 +94,39 @@ describe('finger counts, apps and closing', () => {
     shape = 'four'
     for (let t = 900; t < 1500; t += 33) controller.update({ t, hands: [makeHand()] })
     expect(controller.now.right.shape).toBe('palm')
+  })
+})
+
+describe('the two sides of a hand', () => {
+  const keys = (k: string) => ({ kind: 'keys', keys: k }) as const
+  const palm: Binding = { hand: 'right', gesture: 'fist', facing: 'palm', action: keys('A') }
+  const back: Binding = { ...palm, facing: 'back', action: keys('B') }
+
+  it('can do different things', () => {
+    const mine = rebind(rebind(START, palm), back)
+    expect(sidesOf(mapFor(mine), 'right', 'fist')).toEqual([palm, back])
+    const controller = new Controller({ read: () => 'fist', openness: () => 0.5 }, mapFor(mine))
+    const events: HandEvent[] = []
+    for (let t = 0; t < 2400; t += 33) {
+      const over = t > 800 && t < 1600
+      events.push(...controller.update({ t, hands: [{ ...(over ? flipped(makeHand()) : makeHand()), palm: !over }] }).events)
+    }
+    expect(events).toEqual([{ keys: 'A' }, { keys: 'B' }, { keys: 'A' }])
+  })
+
+  it('go back to one when set to either side', () => {
+    const one = rebind(rebind(rebind(START, palm), back), { ...palm, facing: undefined })
+    expect(sidesOf(mapFor(one), 'right', 'fist')).toEqual([{ ...palm, facing: undefined }])
+  })
+
+  it('show the other side as free when only one is set', () => {
+    expect(sidesOf([back], 'right', 'fist')).toEqual([{ hand: 'right', gesture: 'fist', facing: 'palm', action: { kind: 'none' } }, back])
+  })
+
+  it('do not interrupt a drag when the hand turns over', () => {
+    const controller = new Controller({ read: () => 'pinchIndex', openness: () => 0 }, [{ hand: 'right', gesture: 'pinchIndex', action: { kind: 'button', button: 'left' } }])
+    const events: HandEvent[] = []
+    for (let t = 0; t < 2000; t += 33) events.push(...controller.update({ t, hands: [{ ...makeHand(), palm: t < 1000 }] }).events)
+    expect(events).toEqual([{ button: 'left', down: true }])
   })
 })

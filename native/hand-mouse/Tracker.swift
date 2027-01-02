@@ -98,19 +98,15 @@ final class Tracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
 
+    /// Which side each is on is only Apple's guess; akouo works it out by following the hands.
     static func hands(_ found: [VNHumanHandPoseObservation], aspect: Double) -> [[String: Any]] {
-        var hands = found.compactMap { o -> (left: Bool, points: [[Double]])? in
+        let hands = found.compactMap { o -> (left: Bool, points: [[Double]])? in
             guard let p = try? o.recognizedPoints(.all) else { return nil }
             let points = order.compactMap { name -> [Double]? in
                 guard let q = p[name], q.confidence > 0.05 else { return nil }
                 return [(q.location.x * aspect * 1e4).rounded() / 1e4, ((1 - q.location.y) * 1e4).rounded() / 1e4, 0]
             }
             return points.count == order.count ? (o.chirality == .left, points) : nil
-        }
-        // Two hands are never the same one. The picture is not mirrored, so the user's left is on its right.
-        if hands.count == 2, hands[0].left == hands[1].left {
-            let first = hands[0].points[0][0] > hands[1].points[0][0]
-            (hands[0].left, hands[1].left) = (first, !first)
         }
         return hands.map { ["side": $0.left ? "left" : "right", "points": $0.points] }
     }

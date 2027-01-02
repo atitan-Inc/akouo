@@ -7,7 +7,9 @@ import { Controller, type Output } from '@shared/hands/controller'
 import { handSize } from '@shared/hands/geometry'
 import { bindingFor, mapFor, type GestureMap, type HandsSettings, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus, HandsView, HandsWatch } from '@shared/hands/messages'
-import { SHAPES, ShapeReader, type Samples, type Shape } from '@shared/hands/shapes'
+import type { Shape } from '@shared/hands/shapes'
+import { HandsReader, cleanTaught, taughtShapes, type Taught } from '@shared/hands/taught'
+import { HandTracks, type TrackedHand } from '@shared/hands/track'
 import type { HandFrame } from '@shared/signs/types'
 
 const HIDE_AFTER = 400 // ms without a hand before the dots go
@@ -28,21 +30,6 @@ export interface HandsHooks {
   onView: (v: HandsView | null) => void // cursor and target are in screen coordinates
 }
 
-/** Only rows that could have come from training; anything else would upset the shape reader. */
-export function cleanSamples(raw: unknown): Samples {
-  const from = (raw ?? {}) as Record<string, unknown>
-  const samples: Samples = {}
-  let width = 0
-  for (const shape of SHAPES) {
-    const rows = from[shape]
-    if (!Array.isArray(rows)) continue
-    width ||= Array.isArray(rows[0]) ? rows[0].length : 0
-    const good = rows.filter((r): r is number[] => Array.isArray(r) && r.length === width && width > 0 && r.every(Number.isFinite))
-    if (good.length) samples[shape] = good.slice(0, 1000)
-  }
-  return samples
-}
-
 /** Whether macOS's own shortcuts for changing desktop (Control and an arrow) are on. They are unless turned off. */
 export const desktopShortcuts = (defaults: string) => ![79, 81].some((id) => new RegExp(`\\b${id} =\\s*\\{\\s*enabled = 0`).test(defaults))
 
@@ -52,7 +39,8 @@ export const desktopKeysOn = () =>
 export class HandMouse {
   private settings: HandsSettings | null = null
   private map: GestureMap = []
-  private reader: ShapeReader | null = null
+  private reader: HandsReader | null = null
+  private tracks = new HandTracks()
   private shapes: Shape[] = []
   private controller: Controller | null = null
   private child: ChildProcess | null = null
@@ -113,12 +101,12 @@ export class HandMouse {
   }
 
   saveTraining(raw: unknown): boolean {
-    const samples = cleanSamples(raw)
-    if (!ShapeReader.from(samples)) return false
+    const taught = cleanTaught(raw)
+    if (!HandsReader.from(taught)) return false
     const file = this.hooks.file()
-    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, samples }))
+    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 2, taught }))
     renameSync(`${file}.tmp`, file)
-    this.learn(samples)
+    this.learn(taught)
     this.rebuild()
     void this.sync()
     return true
@@ -140,15 +128,15 @@ export class HandMouse {
 
   private load(): void {
     try {
-      this.learn(cleanSamples(JSON.parse(readFileSync(this.hooks.file(), 'utf8')).samples))
+      this.learn(cleanTaught(JSON.parse(readFileSync(this.hooks.file(), 'utf8')).taught))
     } catch (e) {
       if (existsSync(this.hooks.file())) console.warn('[hands] could not read the training:', (e as Error).message)
     }
   }
 
-  private learn(samples: Samples): void {
-    this.reader = ShapeReader.from(samples)
-    this.shapes = this.reader ? SHAPES.filter((s) => samples[s]) : []
+  private learn(taught: Taught): void {
+    this.reader = HandsReader.from(taught)
+    this.shapes = this.reader ? taughtShapes(taught) : []
   }
 
   private rebuild(): void {
@@ -248,7 +236,10 @@ export class HandMouse {
     if (m.ready) {
       this.accessibility = !!(m.ready as { accessibility: boolean }).accessibility
       this.tell()
-    } else if (Array.isArray(m.hands)) this.picture({ t: m.t as number, hands: m.hands as HandFrame[] })
+    } else if (Array.isArray(m.hands)) {
+      const frame = { t: m.t as number, hands: m.hands as HandFrame[] }
+      this.picture({ ...frame, hands: this.tracks.follow(frame) })
+    }
     else if (m.cursor) {
       this.cursor = m.cursor as [number, number]
       this.target = m.target as HandsView['target']
@@ -258,7 +249,7 @@ export class HandMouse {
     } else if (m.error) console.warn('[hands]', m.error)
   }
 
-  private picture(frame: { t: number; hands: HandFrame[] }): void {
+  private picture(frame: { t: number; hands: TrackedHand[] }): void {
     const { controller } = this
     if (this.controlling && controller) {
       const out = controller.update(frame)
@@ -274,18 +265,18 @@ export class HandMouse {
     })
   }
 
-  private draw(frame: { t: number; hands: HandFrame[] }, out: Output): void {
+  private draw(frame: { t: number; hands: TrackedHand[] }, out: Output): void {
     const now = this.controller!.now
     if (frame.hands.some((h) => now[h.side].shape)) this.lastHand = frame.t
     if (frame.t - this.lastHand > HIDE_AFTER || !this.cursor) return this.hide()
     const does = (side: Side, kind: string) => {
       const { shape } = now[side]
-      return !!shape && shape !== 'thumb' && shape !== 'pinky' && bindingFor(this.map, side, shape)?.action.kind === kind
+      return !!shape && shape !== 'thumb' && shape !== 'pinky' && bindingFor(this.map, side, shape, now[side].palm)?.action.kind === kind
     }
     const side: Side = does('left', 'move') ? 'left' : 'right'
     const hand = frame.hands.find((h) => h.side === side)
     const pressing = (['left', 'right'] as const).find((s) => does(s, 'button'))
-    const button = pressing && bindingFor(this.map, pressing, now[pressing].shape as 'pinchIndex')?.action
+    const button = pressing && bindingFor(this.map, pressing, now[pressing].shape as 'pinchIndex', now[pressing].palm)?.action
     const [px, py] = now[side].push
     const far = Math.hypot(px, py)
     const scale = Math.min(PUSH_SCALE, PUSH_MOST / (far || 1))

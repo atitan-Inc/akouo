@@ -31,3 +31,13 @@ export function makeHand(o: { out?: Finger[]; thumb?: [number, number]; at?: [nu
 }
 
 export const frame = (t: number, ...hands: HandFrame[]): Frame => ({ t, hands })
+
+/** The same hand turned in the picture, about its wrist. */
+export function turned(h: HandFrame, degrees: number): HandFrame {
+  const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
+  const [wx, wy] = h.points[0]
+  return { ...h, points: h.points.map(([x, y]): Point => [wx + (x - wx) * c - (y - wy) * s, wy + (x - wx) * s + (y - wy) * c, 0]) }
+}
+
+/** The same hand turned over: seen from its other side. */
+export const flipped = (h: HandFrame): HandFrame => ({ ...h, points: h.points.map(([x, y]): Point => [2 * h.points[9][0] - x, y, 0]) })
