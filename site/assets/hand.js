@@ -4,7 +4,7 @@
 
 // ---------- Skeleton. 1 = wrist to middle knuckle, x right, y up, z towards the viewer. Right hand, palm showing.
 const KNUCKLES = [[-0.33, 0.95], [-0.11, 1], [0.11, 0.96], [0.31, 0.85]]
-const BONES = [[0.45, 0.28, 0.2], [0.5, 0.31, 0.21], [0.46, 0.29, 0.21], [0.35, 0.21, 0.18]]
+const BONES = [[0.38, 0.23, 0.16], [0.42, 0.26, 0.17], [0.39, 0.24, 0.17], [0.3, 0.18, 0.14]]
 const BEND = [78, 104, 62] // degrees at each joint of a curled finger
 const FAN = [-9, -1, 7, 16] // degrees each finger leans when the hand is open
 const THUMB = [[-0.2, 0.2, 0.08], 0.36, 0.33, 0.27] // where it starts, then its bones
@@ -70,7 +70,7 @@ export const POSES = {
 }
 
 function blend(a, b, k) {
-  return { ...b, curl: a.curl.map((c, i) => mix(c, b.curl[i], k)), fan: mix(a.fan ?? 0.6, b.fan ?? 0.6, k), thumb: mix3(a.thumb, b.thumb, k), touching: b.touch === undefined ? 0 : k }
+  return { ...b, curl: a.curl.map((c, i) => mix(c, b.curl[i], k)), fan: mix(a.fan ?? 0.6, b.fan ?? 0.6, k), thumb: mix3(a.thumb, b.thumb, k), touching: b.touch === undefined ? 0 : k * (b.touching ?? 1), glow: k }
 }
 
 // ---------- Drawing
@@ -125,7 +125,7 @@ function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line 
     // Folded behind the palm, not just pointing away past its edge.
     const [x, y, z] = bones.at(-1)
     const hidden = y < 1 && Math.abs(x * fk + z * fs) < 0.3 * Math.abs(fk) + 0.1 && path.reduce((sum, p) => sum + p[2], 0) / path.length < -0.1
-    return { f, path, far, width, start, hidden, tip: path.at(-1)[2] }
+    return { f, path, far, width, start, hidden }
   })
   /**
    * Paints a finger from its base to its tip, each bit over the last. A line then shows only where
@@ -133,8 +133,9 @@ function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line 
    */
   const paint = ({ f, path, far, width, start }) => {
     for (let i = 1; i < path.length; i++) {
+      if (far[i] <= start) continue // painted with the palm; again would wipe out the next finger's line
       const w = width(i)
-      if (far[i] > start) stroke(path.slice(i - 1, i + 1), w + line * 2, ink)
+      stroke(path.slice(i - 1, i + 1), w + line * 2, ink)
       let from = i - 1
       while (from > 0 && far[i - 1] - far[from] < w / 2 + line * 1.5) from--
       stroke(path.slice(from, i + 1), w, skin)
@@ -145,9 +146,15 @@ function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line 
     c.beginPath()
     c.arc(x, y, width(path.length - 1) * 0.3, 0, Math.PI * 2)
     c.fillStyle = soft
+    c.globalAlpha = pose.glow ?? 1
     c.fill()
+    c.globalAlpha = 1
   }
-  const order = [...fingers].sort((a, b) => a.tip - b.tip)
+  // A steady order, so lines do not flicker as fingers move: the more folded a finger, the nearer. The
+  // thumb is under the fingers unless it is folded over them.
+  const thumbOver = all[4][2] > 0.31 && (pose.touch === undefined || pose.touching < 0.3)
+  const near = ({ f }) => (f ? pose.curl[f - 1] * 0.4 * fk - KNUCKLES[f - 1][0] * fs : (thumbOver ? 9 : -9) * Math.sign(fk))
+  const order = [...fingers].sort((a, b) => near(a) - near(b))
   for (const o of order) if (o.hidden) paint(o)
   const palm = soften(PALM, true).map(place)
   const arm = ARM.map(place)
@@ -168,15 +175,20 @@ const ease = (v) => v * v * (3 - 2 * v)
 const ramp = (p, from, to) => ease(clamp((p - from) / (to - from)))
 const during = (p, from, to, soft = 0.07) => ramp(p, from, from + soft) - ramp(p, to - soft, to)
 const wave = (p, n = 1) => Math.sin(p * Math.PI * 2 * n)
-const REST = { curl: [0.3, 0.34, 0.38, 0.42], fan: 0.8, thumb: [-0.8, 0.8, 0.25] }
-const made = (name, on) => ({ pose: blend(REST, POSES[name], on), on })
-const held = (name) => (p) => made(name, during(p, 0.14, 0.86, 0.12))
-
+// Every gesture starts from a fist and goes back to one.
 const ASIDE = -52 // pinches are seen a little from the thumb's side, which shows the ring
-const pinch = (name) => (p) => {
-  const on = during(p, 0.25, 0.42, 0.07) + during(p, 0.55, 0.72, 0.07)
+const made = (name, on, from = POSES.fist) => ({ pose: blend(from, POSES[name], on), on, flip: POSES[name].touch === undefined ? 0 : ASIDE * on })
+const held = (name) => (p) => made(name, during(p, 0.14, 0.86, 0.1), name === 'fist' ? RELAXED : POSES.fist)
+const RELAXED = { curl: [0.12, 0.14, 0.17, 0.2], fan: 0.9, thumb: [-0.9, 0.8, 0.2] }
+/** How far a moving gesture is made, and how much of its movement is done. */
+const moving = (p) => [during(p, 0.02, 0.98, 0.1), clamp((p - 0.12) / 0.76)]
+
+/** Pinches between each pair of times, with the fingers held ready in between. */
+const pinch = (name, ...times) => (p) => {
+  const ready = during(p, 0.05, 0.95, 0.12)
+  const on = times.reduce((sum, [from, to]) => sum + during(p, from, to, 0.06), 0)
   const open = { ...POSES[name], curl: POSES[name].curl.map((v) => v * 0.45), touch: undefined }
-  return { pose: blend(open, POSES[name], on), on, flip: ASIDE }
+  return { pose: { ...blend(POSES.fist, blend(open, POSES[name], on), ready), glow: ready }, on, flip: ASIDE * ready }
 }
 const slide = (way) => (p) => {
   const go = ramp(p, 0.34, 0.54)
@@ -185,34 +197,42 @@ const slide = (way) => (p) => {
 }
 const MOVES = {
   // The cursor goes where the hand leans, and faster with a wider gap, as in the app.
-  point: (p) => ({ pose: { ...POSES.point, curl: [0.1 + 0.1 * wave(p, 2), 1, 1, 1], thumb: mix3([-0.9, 0.98, 0.16], LEVEL, 0.5 + 0.5 * wave(p, 2)) }, on: 1, move: [Math.cos(p * Math.PI * 2) * 0.22, Math.cos(p * Math.PI * 4) * 0.16], cursor: [wave(p), wave(p, 2)] }),
-  pinchIndex: pinch('pinchIndex'),
-  pinchMiddle: pinch('pinchMiddle'),
-  twoFingers: (p) => ({ pose: POSES.twoFingers, on: 1, move: [0, wave(p) * 0.16], page: -wave(p) }),
+  point: (p) => {
+    const [on, q] = moving(p)
+    const open = { ...POSES.point, curl: [0.04, 1, 1, 1], thumb: mix3([-0.9, 0.98, 0.16], LEVEL, 0.5 + 0.5 * wave(q, 2)) }
+    return { pose: blend(POSES.fist, open, on), on, move: [Math.cos(q * Math.PI * 2) * 0.22 * on, Math.cos(q * Math.PI * 4) * 0.16 * on], cursor: [wave(q), wave(q, 2)] }
+  },
+  pinchIndex: pinch('pinchIndex', [0.26, 0.42], [0.54, 0.7]),
+  pinchMiddle: pinch('pinchMiddle', [0.28, 0.5]),
+  twoFingers: (p) => {
+    const [on, q] = moving(p)
+    return { ...made('twoFingers', on), move: [0, wave(q) * 0.16], page: -wave(q) }
+  },
   fist: held('fist'),
   palm: held('palm'),
   wave: (p) => {
-    const on = during(p, 0.12, 0.8, 0.1)
-    return { pose: POSES.palm, on, move: [wave(p, 3) * 0.24 * on, 0], turn: wave(p, 3) * 12 * on }
+    const on = during(p, 0.16, 0.8, 0.1)
+    return { ...made('palm', during(p, 0.02, 0.94, 0.1)), on, move: [wave(p, 3) * 0.24 * on, 0], turn: wave(p, 3) * 12 * on }
   },
   one: held('one'),
   three: held('three'),
   four: held('four'),
-  thumbSide: (p) => ({ pose: POSES.thumb, on: 1, turn: wave(p) * 38, page: -Math.cos(p * Math.PI * 2) }),
-  thumbUp: (p) => {
-    const on = during(p, 0.2, 0.82, 0.14)
-    return { pose: blend({ ...POSES.fist, show: [] }, POSES.thumb, on), on, turn: -90, flip: 180 }
+  thumbSide: (p) => {
+    const [on, q] = moving(p)
+    return { ...made('thumb', on), turn: wave(q) * 38, page: -Math.cos(q * Math.PI * 2) }
   },
+  // Drawn with its folded fingers showing, the way everyone pictures it.
+  thumbUp: (p) => ({ ...made('thumb', during(p, 0.2, 0.82, 0.12)), turn: 84, swap: true }),
   pinkyLeft: slide(-1),
   pinkyRight: slide(1),
-  bothPinch: (p) => {
-    const on = during(p, 0.1, 0.94, 0.08)
-    const open = { ...POSES.pinchIndex, curl: [0.22, 0.15, 0.1, 0.08], touch: undefined }
-    return { pose: blend(open, POSES.pinchIndex, on), on, flip: ASIDE, part: ramp(p, 0.5, 0.68) - ramp(p, 0.8, 0.94), move: [(ramp(p, 0.2, 0.42) - ramp(p, 0.8, 0.94)) * 0.26 - 0.13, 0] }
-  }
+  bothPinch: (p) => ({
+    ...pinch('pinchIndex', [0.17, 0.88])(p),
+    part: ramp(p, 0.5, 0.64) - ramp(p, 0.74, 0.86),
+    move: [(ramp(p, 0.26, 0.44) - ramp(p, 0.74, 0.86)) * 0.26 - 0.13, 0]
+  })
 }
-const LOOP = { point: 5200, thumb: 5200, wave: 4200, twoFingers: 3600, thumbSide: 4200, bothPinch: 5200, pinchIndex: 3000, pinchMiddle: 3400 }
-const STILL = { point: 0.1, twoFingers: 0.2, pinchIndex: 0.34, pinchMiddle: 0.34, thumbSide: 0.2, pinkyLeft: 0.56, pinkyRight: 0.56, bothPinch: 0.74 }
+const LOOP = { point: 6000, thumb: 5200, wave: 4600, twoFingers: 4400, thumbSide: 5000, bothPinch: 5600, pinchIndex: 3600, pinchMiddle: 3600 }
+const STILL = { point: 0.5, twoFingers: 0.5, pinchIndex: 0.34, pinchMiddle: 0.39, thumbSide: 0.5, pinkyLeft: 0.6, pinkyRight: 0.6, bothPinch: 0.69 }
 
 // ---------- The small screen beside the hand. Each effect draws what the gesture does.
 function box(c, x, y, w, h, r, fill, line) {
@@ -360,9 +380,9 @@ const USUAL = { point: 'move', pinchIndex: 'left', pinchMiddle: 'right', twoFing
 /** In training a shape is held still, apart from what training asks to move. */
 function taught(shape, turning, p) {
   if (turning) return { pose: POSES[shape], on: 1, turn: 22 * wave(p), flip: 180 * during(p, 0.3, 0.9, 0.22) }
-  if (shape === 'point') return { ...MOVES.point(p), move: [0, 0] }
+  if (shape === 'point') return { ...MOVES.point(0.12 + p * 0.76), move: [0, 0] }
   if (shape === 'thumb') return { pose: POSES.thumb, on: 1, turn: 12 + wave(p) * 62 }
-  return { ...held(shape)(p), flip: POSES[shape].touch === undefined ? 0 : ASIDE }
+  return held(shape)(p)
 }
 
 /** One picture, `p` of the way through the movement. The options are described in hand.d.ts. */
@@ -385,7 +405,10 @@ export function draw(canvas, options, p) {
   const hand = (which, x, y, size) => {
     const [dx, dy] = (!icon && m.move) || [0, 0]
     const part = (m.part ?? 0) * (which === 'left' ? -9 : 9)
-    drawHand(c, m.pose, { at: [x + dx * size + part, y - dy * size], size, side: which, turn: m.turn ?? 0, flip: (m.flip ?? 0) + (back ? 180 : 0), line: icon ? 2.8 : undefined, ...col })
+    // A thumbs up from behind is the other hand's, seen from the back.
+    const swap = m.swap && !back
+    const [turn, flip] = m.swap && back ? [-m.turn, 180] : [m.turn ?? 0, (m.flip ?? 0) + (back ? 180 : 0)]
+    drawHand(c, m.pose, { at: [x + dx * size + part, y - dy * size], size, side: swap ? (which === 'left' ? 'right' : 'left') : which, turn, flip, line: icon ? 2.8 : undefined, ...col })
   }
   const pair = (x, y, size) => {
     hand('left', x, y, size)
