@@ -11,6 +11,20 @@ for the closest name.
 **Keep these private.** The files and passwords below let someone publish apps as aTitan. Never paste
 them into a chat, an email or a document. They go only into GitHub's secrets boxes.
 
+## The short way
+
+On a Mac with this repository and the [GitHub command line](https://cli.github.com) signed in:
+
+1. Run `scripts/setup-signing.sh request`. It saves a certificate request in Downloads.
+2. The **Account Holder** opens [Certificates → +](https://developer.apple.com/account/resources/certificates/add),
+   chooses **Developer ID Application** (and **G2 Sub-CA** if asked), uploads that file, and downloads
+   the certificate.
+3. Create the notarizing key as in step 3 below, and note the **Issuer ID**.
+4. Run `scripts/setup-signing.sh finish <certificate.cer> <AuthKey_XXXX.p8> <Issuer ID>`. It checks
+   both with Apple and sets the five GitHub secrets.
+
+Then go on from step 6. Steps 1 to 5 below are the same thing by hand.
+
 ## 1. Create the certificate
 
 A **certificate** is the file that proves the app comes from you. Only the **Account Holder** of the
