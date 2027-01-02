@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// One line from akouo.
 struct Command: Decodable {
-    struct Event: Decodable { var button: String?; var keys: String?; var down: Bool? }
+    struct Event: Decodable { var button: String?; var keys: String?; var down: Bool?; var close: Bool? }
     var steer: [Double]?
     var scroll: Double?
     var pointing: Bool?
@@ -67,6 +67,7 @@ final class Output {
         for e in c.events ?? [] {
             if let b = e.button { press(button: b, down: e.down ?? true) }
             if let k = e.keys { press(keys: k, down: e.down) }
+            if e.close == true { window.close() }
         }
     }
 

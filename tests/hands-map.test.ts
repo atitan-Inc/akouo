@@ -67,3 +67,32 @@ describe('dictating with other gestures', () => {
     expect(play(shift, [['fist', 1000], ['twoFingers', 400]])).toEqual([{ keys: 'Shift', down: true }, { keys: 'Shift', down: false }])
   })
 })
+
+describe('finger counts, apps and closing', () => {
+  const notes = { kind: 'app', path: '/Applications/Notes.app', name: 'Notes' } as const
+
+  it('opens an app once, only after a real hold', () => {
+    const three = { gesture: 'three', action: notes } as const
+    expect(play(three, [['three', 800], ['fist', 300]])).toEqual([]) // 400 to notice the hand, then 600
+    expect(play(three, [['three', 3000]])).toEqual([{ open: notes.path }])
+  })
+
+  it('closes the front window once', () => {
+    expect(play({ gesture: 'four', action: { kind: 'close' } }, [['four', 3000]])).toEqual([{ close: true }])
+  })
+
+  it('does nothing until an app is chosen', () => {
+    expect(play({ gesture: 'three', action: { ...notes, path: '' } }, [['three', 3000]])).toEqual([])
+  })
+
+  it('reads an unused finger count as the shape most like it', () => {
+    let shape: Shape = 'one'
+    const controller = new Controller({ read: () => shape, openness: () => 0.5 }, preset('twoHands', 'right'))
+    let pointing = false
+    for (let t = 0; t < 900; t += 33) pointing = controller.update({ t, hands: [makeHand()] }).pointing
+    expect(pointing).toBe(true)
+    shape = 'four'
+    for (let t = 900; t < 1500; t += 33) controller.update({ t, hands: [makeHand()] })
+    expect(controller.now.right.shape).toBe('palm')
+  })
+})

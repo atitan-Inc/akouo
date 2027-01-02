@@ -12,6 +12,9 @@ const HANDS: Record<Shape, Parameters<typeof makeHand>[0]> = {
   fist: {},
   thumb: { thumb: [1.3, -0.5] },
   pinky: { out: ['little'] },
+  one: { out: ['index'] },
+  three: { out: ['index', 'middle', 'ring'] },
+  four: { out: ['index', 'middle', 'ring', 'little'] },
   palm: { out: ['index', 'middle', 'ring', 'little'], thumb: [1.3, -0.9] }
 }
 const STEP = 1000 / 30

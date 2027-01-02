@@ -10,6 +10,8 @@ export type HandEvent =
   | { button: 'left' | 'right'; down: boolean }
   | { keys: string; down?: boolean } // without `down`: pressed once
   | { dictate: 'start' | 'finish' | 'cancel' }
+  | { open: string } // an app's path
+  | { close: true } // the front window
 
 /** One per picture. Speeds hold until the next one. */
 export interface Output {
@@ -147,9 +149,9 @@ export class Controller {
       }
       const firmness = (shape: Shape | null) => (shape === 'pinchIndex' || shape === 'pinchMiddle' ? this.bound(hand, shape)?.firmness : undefined)
       const changed = hand.see(seen, frame.t, (current) => {
-        const shape = this.reader.read(seen, current)
+        const shape = this.unlessUnused(hand, this.reader.read(seen, current))
         const firm = firmness(shape)
-        return firm ? this.reader.read(seen, current, firm) : shape
+        return firm ? this.unlessUnused(hand, this.reader.read(seen, current, firm)) : shape
       })
       if (changed) this.change(hand, frame.t, out)
       this.during(hand, seen, frame.t, out)
@@ -209,6 +211,13 @@ export class Controller {
     this.hands[side] = new Hand(side)
   }
 
+  /** Finger counts nobody uses must not get in the way of the shapes most like them. */
+  private unlessUnused(hand: Hand, shape: Shape | null): Shape | null {
+    if (shape === 'one' && !this.bound(hand, 'one')) return 'point'
+    if (shape === 'four' && !this.bound(hand, 'four')) return 'palm'
+    return shape
+  }
+
   private letGo(hand: Hand, out: Output): void {
     const { release } = hand
     hand.release = null
@@ -255,6 +264,10 @@ export class Controller {
       hand.release = { keys: action.keys, down: false }
     } else if (action.kind === 'keys') {
       out.events.push({ keys: action.keys })
+    } else if (action.kind === 'app') {
+      out.events.push({ open: action.path })
+    } else if (action.kind === 'close') {
+      out.events.push({ close: true })
     } else if (action.kind === 'dictate' && !this.dictating) {
       this.dictate('start', out)
       if (action.hold) hand.release = { dictate: 'finish' }
@@ -376,7 +389,7 @@ export class Controller {
     const binding = this.bound(hand, moved > 0 ? 'pinkyLeft' : 'pinkyRight')
     // A slide has no end to let go at, so keys are always pressed once.
     if (binding?.action.kind === 'keys') out.events.push({ keys: binding.action.keys })
-    else if (binding?.action.kind === 'dictate') this.fire(hand, binding.action, out)
+    else if (binding) this.fire(hand, binding.action, out)
   }
 
   private wave(hand: Hand, t: number, out: Output): void {

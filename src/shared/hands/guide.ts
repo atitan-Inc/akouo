@@ -37,6 +37,12 @@ export function checks(shape: Shape, h: HandFrame): Check[] {
       return [{ id: 'thumbOut', ok: thumbAway > 0.5, fingers: ['thumb'] }, curled('index'), curled('middle'), curled('ring'), curled('little')]
     case 'pinky':
       return [out('little'), curled('index'), curled('middle'), curled('ring')]
+    case 'one':
+      return [out('index'), { id: 'thumbIn', ok: thumbAway < 0.7, fingers: ['thumb'] }, curled('middle'), curled('ring'), curled('little')]
+    case 'three':
+      return [out('index'), out('middle'), out('ring'), curled('little')]
+    case 'four':
+      return [out('index'), out('middle'), out('ring'), out('little'), { id: 'thumbIn', ok: thumbAway < 0.7, fingers: ['thumb'] }]
     case 'palm':
       return [{ id: 'thumbOut', ok: indexGap(h) > 0.5, fingers: ['thumb'] }, out('index'), out('middle'), out('ring'), out('little')]
   }

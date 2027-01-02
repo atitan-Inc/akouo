@@ -7,7 +7,7 @@ import { Controller, type Output } from '@shared/hands/controller'
 import { handSize } from '@shared/hands/geometry'
 import { bindingFor, mapFor, type GestureMap, type HandsSettings, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus, HandsView, HandsWatch } from '@shared/hands/messages'
-import { SHAPES, ShapeReader, type Samples } from '@shared/hands/shapes'
+import { SHAPES, ShapeReader, type Samples, type Shape } from '@shared/hands/shapes'
 import type { HandFrame } from '@shared/signs/types'
 
 const HIDE_AFTER = 400 // ms without a hand before the dots go
@@ -24,6 +24,7 @@ export interface HandsHooks {
   onFrame: (f: HandsFrame) => void
   /** Does it, and says whether akouo is now recording speech. */
   dictate: (what: 'start' | 'finish' | 'cancel') => boolean
+  openApp: (path: string) => void
   onView: (v: HandsView | null) => void // cursor and target are in screen coordinates
 }
 
@@ -52,6 +53,7 @@ export class HandMouse {
   private settings: HandsSettings | null = null
   private map: GestureMap = []
   private reader: ShapeReader | null = null
+  private shapes: Shape[] = []
   private controller: Controller | null = null
   private child: ChildProcess | null = null
   private watching: HandsWatch = 'off'
@@ -83,6 +85,7 @@ export class HandMouse {
     return {
       available: !!this.hooks.helper(),
       trained: !!this.reader,
+      shapes: this.shapes,
       running: this.controlling && this.cameraOn,
       accessibility: this.accessibility,
       error: this.error
@@ -111,12 +114,11 @@ export class HandMouse {
 
   saveTraining(raw: unknown): boolean {
     const samples = cleanSamples(raw)
-    const reader = ShapeReader.from(samples)
-    if (!reader) return false
+    if (!ShapeReader.from(samples)) return false
     const file = this.hooks.file()
     writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, samples }))
     renameSync(`${file}.tmp`, file)
-    this.reader = reader
+    this.learn(samples)
     this.rebuild()
     void this.sync()
     return true
@@ -138,10 +140,15 @@ export class HandMouse {
 
   private load(): void {
     try {
-      this.reader = ShapeReader.from(cleanSamples(JSON.parse(readFileSync(this.hooks.file(), 'utf8')).samples))
+      this.learn(cleanSamples(JSON.parse(readFileSync(this.hooks.file(), 'utf8')).samples))
     } catch (e) {
       if (existsSync(this.hooks.file())) console.warn('[hands] could not read the training:', (e as Error).message)
     }
+  }
+
+  private learn(samples: Samples): void {
+    this.reader = ShapeReader.from(samples)
+    this.shapes = this.reader ? SHAPES.filter((s) => samples[s]) : []
   }
 
   private rebuild(): void {
@@ -161,7 +168,10 @@ export class HandMouse {
 
   private act(out: Output): void {
     this.write(out)
-    for (const e of out.events) if ('dictate' in e) this.setDictating(this.hooks.dictate(e.dictate))
+    for (const e of out.events) {
+      if ('dictate' in e) this.setDictating(this.hooks.dictate(e.dictate))
+      if ('open' in e) this.hooks.openApp(e.open)
+    }
   }
 
   private async sync(): Promise<void> {

@@ -6,6 +6,7 @@ import type { Shape } from './shapes'
 export interface HandsStatus {
   available: boolean // this computer has the helper
   trained: boolean
+  shapes: Shape[] // the ones it was taught
   running: boolean // hands control the computer right now
   accessibility: boolean // allowed to move the cursor
   error: '' | 'camera' | 'helper'

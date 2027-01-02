@@ -44,6 +44,7 @@ function make() {
   return new HandMouse({
     helper: () => '/helper', file: () => file, prepareCamera: async () => allowed,
     onStatus: () => {}, onFrame: (f) => frames.push(f), onView: (v) => views.push(v),
+    openApp: (path) => said.push(path),
     dictate: (what) => (said.push(what), what === 'start' && canRecord)
   })
 }
@@ -122,7 +123,7 @@ describe('hand mouse in the background', () => {
     expect(mouse.saveTraining(SAMPLES)).toBe(true)
     mouse.watch('off')
     await settled()
-    expect(mouse.status()).toMatchObject({ trained: true, running: true })
+    expect(mouse.status()).toMatchObject({ trained: true, running: true, shapes: ['point', 'pinchIndex'] })
     expect(make().status().trained).toBe(false) // read from the file once settings are applied
   })
 

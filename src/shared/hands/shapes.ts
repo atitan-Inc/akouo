@@ -2,7 +2,7 @@
 import type { HandFrame } from '../signs/types'
 import { features, indexGap, middleGap } from './geometry'
 
-export const SHAPES = ['point', 'pinchIndex', 'pinchMiddle', 'twoFingers', 'fist', 'thumb', 'pinky', 'palm'] as const
+export const SHAPES = ['point', 'pinchIndex', 'pinchMiddle', 'twoFingers', 'fist', 'thumb', 'pinky', 'palm', 'one', 'three', 'four'] as const
 export type Shape = (typeof SHAPES)[number]
 /** Training: rows of `features` for each shape. */
 export type Samples = Partial<Record<Shape, number[][]>>

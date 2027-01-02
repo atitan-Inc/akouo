@@ -28,6 +28,16 @@ final class FrontWindow {
         queue.async { self.apply() }
     }
 
+    /// Presses its close button, so the app can still ask about unsaved work.
+    func close() {
+        if dry { return say(["did": "close window"]) }
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        queue.async {
+            guard let window = self.front(pid), let b = self.read(window, "AXCloseButton"), CFGetTypeID(b) == AXUIElementGetTypeID() else { return }
+            AXUIElementPerformAction(b as! AXUIElement, "AXPress" as CFString)
+        }
+    }
+
     private func set(_ change: [Double]?) {
         lock.lock()
         next = change

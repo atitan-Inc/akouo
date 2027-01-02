@@ -1,9 +1,11 @@
 // What each gesture does. Like a keyboard's keymap: one action per hand and gesture, all changeable.
 import type { HandFrame } from '../signs/types'
+import type { Shape } from './shapes'
 
 export type Side = HandFrame['side']
 export const GESTURES = [
   'point', 'pinchIndex', 'pinchMiddle', 'twoFingers', 'fist', 'palm',
+  'one', 'three', 'four', // fingers up, thumb in
   'thumbSide', 'thumbUp', // the same shape: how it starts decides which
   'pinkyLeft', 'pinkyRight' // little finger out, then a slide
 ] as const
@@ -19,6 +21,8 @@ export type Action =
   // That hand's fist finishes and waving its palm cancels. With `hold`, letting go finishes.
   | { kind: 'dictate'; hold?: boolean }
   | { kind: 'keys'; keys: string; hold?: boolean } // an Electron shortcut, such as Command+C
+  | { kind: 'app'; path: string; name: string } // opens it, or brings it to the front
+  | { kind: 'close' } // closes the front window
   | { kind: 'none' }
 
 export interface Binding {
@@ -66,13 +70,20 @@ export function preset(name: Preset, steering: Side): GestureMap {
 }
 
 export function bindingFor(map: GestureMap, hand: Binding['hand'], gesture: Gesture): Binding | undefined {
-  return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys))
+  return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys) && !(b.action.kind === 'app' && !b.action.path))
+}
+
+/** The trained shape a gesture starts from. */
+export function shapeOf(gesture: Gesture): Shape {
+  if (gesture === 'thumbSide' || gesture === 'thumbUp') return 'thumb'
+  if (gesture === 'pinkyLeft' || gesture === 'pinkyRight') return 'pinky'
+  return gesture === 'bothPinch' ? 'pinchIndex' : gesture
 }
 
 /** A slide is over at once, so nothing can be held with it. */
 export const canHold = (gesture: Gesture) => gesture !== 'pinkyLeft' && gesture !== 'pinkyRight' && gesture !== 'bothPinch'
 
-/** What a gesture can be set to, apart from keys, which always work. */
+/** What a gesture can be set to, apart from keys and apps, which any one hand can have. */
 export function choices(gesture: Gesture): Action[] {
   if (gesture === 'bothPinch') return [{ kind: 'window' }, { kind: 'none' }]
   return [
@@ -81,13 +92,16 @@ export function choices(gesture: Gesture): Action[] {
     ...(canHold(gesture) ? [{ kind: 'button', button: 'left' } as const, { kind: 'button', button: 'right' } as const] : []),
     { kind: 'dictate' },
     ...(canHold(gesture) ? [{ kind: 'dictate', hold: true } as const] : []),
+    { kind: 'close' },
     { kind: 'none' }
   ]
 }
 
 /** How long a gesture must last before it acts, in ms. */
 export function holdFor(b: Binding): number {
-  return b.holdMs ?? (b.gesture === 'thumbSide' ? 150 : b.gesture === 'thumbUp' ? 200 : b.action.kind === 'dictate' ? 500 : 0)
+  // Opening and closing things by accident is worse than a short wait.
+  const big = b.action.kind === 'app' || b.action.kind === 'close'
+  return b.holdMs ?? (big ? 600 : b.gesture === 'thumbSide' ? 150 : b.gesture === 'thumbUp' ? 200 : b.action.kind === 'dictate' ? 500 : 0)
 }
 
 /** The same settings with one gesture changed. That makes the map the user's own. */

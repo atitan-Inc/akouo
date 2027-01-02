@@ -1,6 +1,6 @@
 // Settings → Hand mouse
 import { useEffect, useState } from 'react'
-import { BOTH_GESTURES, GESTURES, canHold, choices, holdFor, mapFor, rebind, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
+import { BOTH_GESTURES, GESTURES, canHold, choices, holdFor, mapFor, rebind, shapeOf, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus } from '@shared/hands/messages'
 import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
@@ -18,14 +18,14 @@ export function making(gesture: Gesture, hand: Binding['hand'], f: Pick<HandsFra
   if (!f || !shape) return false
   if (gesture === 'thumbSide') return shape === 'thumb' && f.scrolling[hand]
   if (gesture === 'thumbUp') return shape === 'thumb' && !f.scrolling[hand]
-  if (gesture === 'pinkyLeft' || gesture === 'pinkyRight') return shape === 'pinky'
-  return shape === gesture
+  return shape === shapeOf(gesture)
 }
 
 export function useActionLabel(): (a: Action) => string {
   const t = useT()
   return (a) => {
     if (a.kind === 'keys') return shortcutLabel(a.keys, window.akouo.app.platform)
+    if (a.kind === 'app' && a.name) return t('hands.do.open', { name: a.name })
     if (a.kind === 'dictate' && a.hold) return t('hands.do.dictateHold')
     return t((a.kind === 'button' ? `hands.do.${a.button}` : `hands.do.${a.kind}`) as StringKey)
   }
@@ -150,6 +150,7 @@ export function HandMouseSection() {
                   binding={binding}
                   on={making(gesture, hand, frame)}
                   open={editing === id}
+                  taught={!status?.trained || status.shapes.includes(shapeOf(gesture))}
                   onOpen={() => setEditing(editing === id ? '' : id)}
                   onChange={(b) => void update({ hands: rebind(h, b) })}
                 />
@@ -165,7 +166,7 @@ export function HandMouseSection() {
 
 const same = (a: Action, b: Action) => a.kind === b.kind && (a.kind !== 'button' || a.button === (b as typeof a).button) && (a.kind !== 'dictate' || !a.hold === !(b as typeof a).hold)
 
-function GestureRow({ binding: b, on, open, onOpen, onChange }: { binding: Binding; on: boolean; open: boolean; onOpen: () => void; onChange: (b: Binding) => void }) {
+function GestureRow({ binding: b, on, open, onOpen, taught, onChange }: { binding: Binding; on: boolean; open: boolean; taught: boolean; onOpen: () => void; onChange: (b: Binding) => void }) {
   const t = useT()
   const label = useActionLabel()
   const { action, gesture } = b
@@ -176,12 +177,12 @@ function GestureRow({ binding: b, on, open, onOpen, onChange }: { binding: Bindi
         <span>{t(`hands.gesture.${gesture}` as StringKey)}</span>
         <b>{action.kind === 'none' ? nothing : label(action)}</b>
       </button>
-      {open && <GestureEditor binding={b} nothing={nothing} onChange={onChange} />}
+      {open && <GestureEditor binding={b} nothing={nothing} taught={taught} onChange={onChange} />}
     </>
   )
 }
 
-function GestureEditor({ binding: b, nothing, onChange }: { binding: Binding; nothing: string; onChange: (b: Binding) => void }) {
+function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Binding; nothing: string; taught: boolean; onChange: (b: Binding) => void }) {
   const t = useT()
   const label = useActionLabel()
   const { settings: s } = useApp()
@@ -203,15 +204,24 @@ function GestureEditor({ binding: b, nothing, onChange }: { binding: Binding; no
       <label>
         {t('hands.action')}
         <Select
-          value={action.kind === 'keys' ? 'keys' : String(options.findIndex((o) => same(o, action)))}
+          value={action.kind === 'keys' || action.kind === 'app' ? action.kind : String(options.findIndex((o) => same(o, action)))}
           options={[
             ...options.map((o, i) => ({ value: String(i), label: o.kind === 'none' ? nothing : label(o) })),
-            ...(gesture === 'bothPinch' ? [] : [{ value: 'keys', label: t('hands.do.keys') }])
+            ...(gesture === 'bothPinch' ? [] : [{ value: 'keys', label: t('hands.do.keys') }, { value: 'app', label: t('hands.do.app') }])
           ]}
           // A new action starts with its own usual wait.
-          onChange={(v) => onChange({ ...b, holdMs: undefined, action: v === 'keys' ? { kind: 'keys', keys: '' } : options[Number(v)] })}
+          onChange={(v) => onChange({ ...b, holdMs: undefined, action: v === 'keys' ? { kind: 'keys', keys: '' } : v === 'app' ? { kind: 'app', path: '', name: '' } : options[Number(v)] })}
         />
       </label>
+      {!taught && action.kind !== 'none' && <Notice kind="warn">{t('hands.untaught')}</Notice>}
+      {action.kind === 'app' && (
+        <label>
+          {t('hands.app')}
+          <button className="btn ghost small" onClick={async () => { const app = await window.akouo.hands.pickApp(); if (app) onChange({ ...b, action: { kind: 'app', ...app } }) }}>
+            {action.name || t('hands.chooseApp')}
+          </button>
+        </label>
+      )}
       {action.kind === 'keys' && (
         <label>
           {t('hands.keys')}

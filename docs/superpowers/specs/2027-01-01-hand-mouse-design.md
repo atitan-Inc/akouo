@@ -141,7 +141,8 @@ Settings → Hand mouse. Off until turned on, then a short training.
 2. Settings page, training, on-screen dots and both presets: a working mouse.
 3. The gesture editor, with the dictation, desktop and keyboard shortcut actions.
 4. Both hands pinching: resize and move the front window.
-5. Finger counts to open apps, and closing a window.
+5. Finger counts to open apps, and closing a window. One, three or four fingers; two already
+   scrolls if assigned. *Close window* has no gesture until you choose one, since it can lose work.
 
 ## Calls made while writing (please check)
 

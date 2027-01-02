@@ -92,4 +92,10 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(BIN))('the Mac hand
     drag([10, 0, 0, 0])
     await until(() => did().includes('window 110 100 800 600'))
   })
+
+  it('closes the front window', async () => {
+    await start()
+    send({ events: [{ close: true }, { open: '/Applications/Notes.app' }] })
+    await until(() => did().includes('close window'))
+  })
 })

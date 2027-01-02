@@ -1,7 +1,7 @@
 import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } from 'electron'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } from '@shared/types'
 import { practicePool, wordsWrong } from '@shared/practice'
@@ -176,6 +176,7 @@ const hands = new HandMouse({
     else dictation.cancel()
     return dictation.current === 'recording'
   },
+  openApp: (path) => void (path.endsWith('.app') && shell.openPath(path)),
   onView: showHands
 })
 
@@ -470,6 +471,10 @@ function registerIpc() {
   })
   ipcMain.handle('hands:status', () => hands.status())
   ipcMain.handle('hands:watch', (_e, how: HandsWatch) => watchHands(['train', 'look', 'pause'].includes(how) ? how : 'off'))
+  ipcMain.handle('hands:pickApp', async () => {
+    const r = await dialog.showOpenDialog({ defaultPath: '/Applications', properties: ['openFile'], filters: [{ name: 'Apps', extensions: ['app'] }] })
+    return r.canceled ? null : { path: r.filePaths[0], name: basename(r.filePaths[0], '.app') }
+  })
   ipcMain.handle('hands:desktopKeys', desktopKeysOn)
   ipcMain.handle('hands:saveTraining', (_e, samples: unknown) => hands.saveTraining(samples))
   ipcMain.handle('dictation:cancel', () => dictation.cancel())

@@ -84,6 +84,7 @@ const api = {
     // Sends hand points here while on. 'train' also keeps the hands from controlling anything.
     watch: (how: HandsWatch): Promise<void> => ipcRenderer.invoke('hands:watch', how),
     onFrame: (cb: (f: HandsFrame) => void) => on('hands:frame', cb),
+    pickApp: (): Promise<{ path: string; name: string } | null> => ipcRenderer.invoke('hands:pickApp'),
     // Whether macOS's own shortcuts for changing desktop are on.
     desktopKeys: (): Promise<boolean> => ipcRenderer.invoke('hands:desktopKeys'),
     saveTraining: (samples: Samples): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', samples),
