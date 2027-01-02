@@ -195,12 +195,13 @@ const slide = (way) => (p) => {
   const back = ramp(p, 0.84, 1)
   return { ...made('pinky', during(p, 0.08, 0.84, 0.14)), move: [way * (go * 2 - 1) * 0.3 * (1 - back) - way * 0.3 * back, 0], go: go * (1 - back), way }
 }
+/** Thumb and index out. `swing` is how much the gap between them widens and narrows: 1 is all the way. */
+const pointing = (q, swing) => ({ ...POSES.point, curl: [0.04, 1, 1, 1], thumb: mix3([-0.9, 0.98, 0.16], LEVEL, 0.5 + 0.5 * swing * wave(q, 2)) })
 const MOVES = {
   // The cursor goes where the hand leans, and faster with a wider gap, as in the app.
   point: (p) => {
     const [on, q] = moving(p)
-    const open = { ...POSES.point, curl: [0.04, 1, 1, 1], thumb: mix3([-0.9, 0.98, 0.16], LEVEL, 0.5 + 0.5 * wave(q, 2)) }
-    return { pose: blend(POSES.fist, open, on), on, move: [Math.cos(q * Math.PI * 2) * 0.22 * on, Math.cos(q * Math.PI * 4) * 0.16 * on], cursor: [wave(q), wave(q, 2)] }
+    return { pose: blend(POSES.fist, pointing(q, 0.2), on), on, move: [Math.cos(q * Math.PI * 2) * 0.22 * on, Math.cos(q * Math.PI * 4) * 0.16 * on], cursor: [wave(q), wave(q, 2)] }
   },
   pinchIndex: pinch('pinchIndex', [0.26, 0.42], [0.54, 0.7]),
   pinchMiddle: pinch('pinchMiddle', [0.28, 0.5]),
@@ -380,7 +381,7 @@ const USUAL = { point: 'move', pinchIndex: 'left', pinchMiddle: 'right', twoFing
 /** In training a shape is held still, apart from what training asks to move. */
 function taught(shape, turning, p) {
   if (turning) return { pose: POSES[shape], on: 1, turn: 22 * wave(p), flip: 180 * during(p, 0.3, 0.9, 0.22) }
-  if (shape === 'point') return { ...MOVES.point(0.12 + p * 0.76), move: [0, 0] }
+  if (shape === 'point') return { pose: pointing(p, 1), on: 1 } // training asks for the whole gap
   if (shape === 'thumb') return { pose: POSES.thumb, on: 1, turn: 12 + wave(p) * 62 }
   return held(shape)(p)
 }
@@ -426,7 +427,7 @@ export function draw(canvas, options, p) {
     box(c, x, y, sw, sh, 12, null, ink)
   }
   const both = gesture === 'bothPinch'
-  if (shape) pair(84, 118, 68)
+  if (shape) pair(72, 118, 66)
   else if (icon) both ? pair(27, 62, 31) : hand(side, 50, 66, 41)
   else if (both) {
     screen(W / 2 - 66, 34, 132, 100)
