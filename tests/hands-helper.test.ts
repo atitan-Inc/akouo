@@ -79,4 +79,17 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(BIN))('the Mac hand
     expect(did()).toEqual(['keys Control+Right down', 'keys Control+Right up'])
     expect(lines.filter((l) => l.error)).toHaveLength(2)
   })
+
+  it('moves and resizes the window from where it was grabbed', async () => {
+    await start()
+    const drag = (window?: number[]) => send({ steer: [0, 0], scroll: 0, pointing: false, events: [], window })
+    drag([0, 0, 0, 0])
+    drag([50, 20, 100, 0])
+    await until(() => did().includes('window 100 120 900 600'))
+    drag([0, 0, -5000, -5000]) // never smaller than this
+    await until(() => did().includes('window 380 320 240 160'))
+    drag() // let go, then take hold again
+    drag([10, 0, 0, 0])
+    await until(() => did().includes('window 110 100 800 600'))
+  })
 })

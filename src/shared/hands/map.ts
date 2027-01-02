@@ -7,19 +7,22 @@ export const GESTURES = [
   'thumbSide', 'thumbUp', // the same shape: how it starts decides which
   'pinkyLeft', 'pinkyRight' // little finger out, then a slide
 ] as const
-export type Gesture = (typeof GESTURES)[number]
+/** Made with both hands at once. */
+export const BOTH_GESTURES = ['bothPinch'] as const
+export type Gesture = (typeof GESTURES)[number] | (typeof BOTH_GESTURES)[number]
 
 export type Action =
   | { kind: 'move' }
   | { kind: 'button'; button: 'left' | 'right' }
   | { kind: 'scroll' }
+  | { kind: 'window' } // moves and resizes the front window; both hands only
   // That hand's fist finishes and waving its palm cancels. With `hold`, letting go finishes.
   | { kind: 'dictate'; hold?: boolean }
   | { kind: 'keys'; keys: string; hold?: boolean } // an Electron shortcut, such as Command+C
   | { kind: 'none' }
 
 export interface Binding {
-  hand: Side
+  hand: Side | 'both'
   gesture: Gesture
   action: Action
   firmness?: number // pinches: above 1 asks for a closer touch
@@ -57,19 +60,21 @@ export function preset(name: Preset, steering: Side): GestureMap {
       // The screen follows the hand, as in a trackpad swipe.
       { hand, gesture: 'pinkyLeft', action: { kind: 'keys', keys: 'Control+Right' } },
       { hand, gesture: 'pinkyRight', action: { kind: 'keys', keys: 'Control+Left' } }
-    ])
+    ]),
+    { hand: 'both', gesture: 'bothPinch', action: { kind: 'window' } }
   ]
 }
 
-export function bindingFor(map: GestureMap, hand: Side, gesture: Gesture): Binding | undefined {
+export function bindingFor(map: GestureMap, hand: Binding['hand'], gesture: Gesture): Binding | undefined {
   return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys))
 }
 
 /** A slide is over at once, so nothing can be held with it. */
-export const canHold = (gesture: Gesture) => gesture !== 'pinkyLeft' && gesture !== 'pinkyRight'
+export const canHold = (gesture: Gesture) => gesture !== 'pinkyLeft' && gesture !== 'pinkyRight' && gesture !== 'bothPinch'
 
 /** What a gesture can be set to, apart from keys, which always work. */
 export function choices(gesture: Gesture): Action[] {
+  if (gesture === 'bothPinch') return [{ kind: 'window' }, { kind: 'none' }]
   return [
     ...(gesture === 'point' ? [{ kind: 'move' } as const] : []),
     ...(gesture === 'twoFingers' || gesture === 'thumbSide' ? [{ kind: 'scroll' } as const] : []),
@@ -93,5 +98,5 @@ export function rebind(h: HandsSettings, binding: Binding): HandsSettings {
 
 /** Changing the steering hand swaps what the hands do, in the user's own map too. */
 export function steerWith(h: HandsSettings, steering: Side): HandsSettings {
-  return steering === h.steering ? h : { ...h, steering, map: h.map.map((b) => ({ ...b, hand: other(b.hand) })) }
+  return steering === h.steering ? h : { ...h, steering, map: h.map.map((b) => ({ ...b, hand: b.hand === 'both' ? b.hand : other(b.hand) })) }
 }

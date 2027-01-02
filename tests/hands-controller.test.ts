@@ -233,3 +233,57 @@ describe('the gesture map', () => {
     }
   })
 })
+
+describe('both hands pinching', () => {
+  const both = (left: Pose['to'], right: Pose['to']) => ({ left: { shape: 'pinchIndex', to: left } as Pose, right: { shape: 'pinchIndex', to: right } as Pose })
+  const hold = () => {
+    const rig = new Rig()
+    rig.play(600, { left: { shape: 'point' }, right: { shape: 'point' } })
+    const { events } = rig.play(300, { left: { shape: 'point' }, right: { shape: 'pinchIndex' } })
+    events.push(...rig.play(300, both(undefined, undefined)).events)
+    return { rig, events }
+  }
+
+  it('moves the window without clicking, steering or resizing it', () => {
+    const { rig, events } = hold()
+    const moved = rig.play(600, both([0.1, 0.05], [0.1, 0.05]))
+    rig.play(300, both(undefined, undefined))
+    const [x, y, w, h] = rig.last.window!
+    expect(x).toBeGreaterThan(150)
+    expect(y).toBeGreaterThan(70)
+    expect([w, h]).toEqual([0, 0])
+    expect([...events, ...moved.events]).toEqual([])
+    expect(moved.steer).toEqual([0, 0])
+  })
+
+  it('grows it when the hands part, and shrinks it when they close', () => {
+    const { rig } = hold()
+    rig.play(600, both([-0.1, 0], [0.1, 0]))
+    expect(rig.last.window![2]).toBeGreaterThan(200)
+    expect(Math.abs(rig.last.window![0])).toBeLessThan(10)
+    rig.play(900, both([0.2, 0], [-0.2, 0]))
+    expect(rig.last.window![2]).toBeLessThan(-200)
+  })
+
+  it('lets go when either hand opens or goes out of sight', () => {
+    const opened = hold().rig
+    opened.play(300, { left: { shape: 'point' }, right: { shape: 'pinchIndex' } })
+    expect(opened.last.window).toBeUndefined()
+    const lost = hold().rig
+    expect(lost.play(600, { right: { shape: 'pinchIndex' } }).events).toEqual([])
+    expect(lost.last.window).toBeUndefined()
+  })
+
+  it('works when both pinch at once, and leaves a drag alone', () => {
+    const together = new Rig()
+    together.play(600, { left: { shape: 'point' }, right: { shape: 'point' } })
+    expect(together.play(300, both(undefined, undefined)).events).toEqual([])
+    expect(together.last.window).toBeDefined()
+
+    const dragging = new Rig()
+    dragging.play(600, { left: { shape: 'point' }, right: { shape: 'point' } })
+    expect(dragging.play(400, { left: { shape: 'pinchIndex' }, right: { shape: 'point' } }).events).toEqual([LEFT_DOWN])
+    expect(dragging.play(400, both(undefined, undefined)).events).toEqual([])
+    expect(dragging.last.window).toBeUndefined()
+  })
+})

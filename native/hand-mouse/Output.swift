@@ -7,6 +7,7 @@ struct Command: Decodable {
     var steer: [Double]?
     var scroll: Double?
     var pointing: Bool?
+    var window: [Double]?  // move x, y and grow width, height since both hands took hold; missing when they let go
     var events: [Event]?
     var camera: Bool?
     var cameraName: String?
@@ -31,6 +32,7 @@ final class Output {
 
     private let dry: Bool
     private let finder = TargetFinder()
+    private let window: FrontWindow
     private var magnet = Magnet()
     private var snapping = true
     private var position: CGPoint
@@ -46,6 +48,7 @@ final class Output {
 
     init(dry: Bool) {
         self.dry = dry
+        window = FrontWindow(dry: dry)
         position = dry ? CGPoint(x: 500, y: 500) : CGEvent(source: nil)?.location ?? .zero
         let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -55,7 +58,10 @@ final class Output {
     func take(_ c: Command) {
         heard = now()
         if let snap = c.snap { snapping = snap }
-        if let s = c.steer, s.count == 2 { steer = CGVector(dx: s[0], dy: s[1]) }
+        if let s = c.steer, s.count == 2 {
+            steer = CGVector(dx: s[0], dy: s[1])
+            window.drag(c.window)
+        }
         if let s = c.scroll { scroll = s }
         if let p = c.pointing { pointing = p }
         for e in c.events ?? [] {
@@ -68,6 +74,7 @@ final class Output {
         steer = .zero
         scroll = 0
         pointing = false
+        window.drag(nil)
         for b in buttons { press(button: b, down: false) }
         for k in keys.reversed() { press(keys: k, down: false) }
     }

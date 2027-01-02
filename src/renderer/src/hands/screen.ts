@@ -1,7 +1,7 @@
 // Draws the hand mouse over the screen: finger dots around the cursor and an outline on what it will snap to.
 import type { HandsView } from '@shared/hands/messages'
 
-const COLORS = { move: '#32ade6', press: '#34c759', menu: '#ff9500', scroll: '#af52de', rest: '#8e8e93' }
+const COLORS = { move: '#32ade6', press: '#34c759', menu: '#ff9500', scroll: '#af52de', window: '#ff2d55', rest: '#8e8e93' }
 const canvas = document.querySelector('canvas')!
 const ctx = canvas.getContext('2d')!
 let view: HandsView | null = null
@@ -60,6 +60,12 @@ function draw() {
   else if (doing === 'scroll') {
     dot(x, y - 16, 5, color)
     dot(x, y + 16, 5, color)
+  } else if (doing === 'window') {
+    ctx.beginPath()
+    ctx.roundRect(x - 15, y - 11, 30, 22, 5)
+    ctx.lineWidth = 3
+    ctx.strokeStyle = color
+    ctx.stroke()
   } else if (doing === 'rest') ring(x, y, 9, color)
 }
 

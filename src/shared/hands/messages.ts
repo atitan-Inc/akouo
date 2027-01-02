@@ -23,5 +23,5 @@ export interface HandsView {
   target: [number, number, number, number] | null // x, y, width, height
   push: [number, number] // from center
   fingers: [number, number] | null // from the middle of thumb and index to the index fingertip
-  doing: 'move' | 'press' | 'menu' | 'scroll' | 'rest'
+  doing: 'move' | 'press' | 'menu' | 'scroll' | 'window' | 'rest'
 }

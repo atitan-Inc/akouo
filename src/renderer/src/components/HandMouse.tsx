@@ -1,6 +1,6 @@
 // Settings → Hand mouse
 import { useEffect, useState } from 'react'
-import { GESTURES, canHold, choices, holdFor, mapFor, rebind, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
+import { BOTH_GESTURES, GESTURES, canHold, choices, holdFor, mapFor, rebind, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus } from '@shared/hands/messages'
 import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
@@ -12,7 +12,8 @@ import { HandTraining } from './HandTraining'
 import { Notice, Row, Select, Toggle } from './ui'
 
 /** Whether a hand is making this gesture right now. */
-export function making(gesture: Gesture, hand: Side, f: Pick<HandsFrame, 'shapes' | 'scrolling'> | null): boolean {
+export function making(gesture: Gesture, hand: Binding['hand'], f: Pick<HandsFrame, 'shapes' | 'scrolling'> | null): boolean {
+  if (hand === 'both') return f?.shapes.left === 'pinchIndex' && f.shapes.right === 'pinchIndex'
   const shape = f?.shapes[hand]
   if (!f || !shape) return false
   if (gesture === 'thumbSide') return shape === 'thumb' && f.scrolling[hand]
@@ -96,7 +97,7 @@ export function HandMouseSection() {
     )
   }
   const map = mapFor(h)
-  const hands: Side[] = h.steering === 'left' ? ['right', 'left'] : ['left', 'right']
+  const hands: Binding['hand'][] = h.steering === 'left' ? ['right', 'left', 'both'] : ['left', 'right', 'both']
   return (
     <Section title={t('hands.title')} subtitle={t('hands.subtitle')}>
       <Group>
@@ -140,7 +141,7 @@ export function HandMouseSection() {
       <div className="hands-maps">
         {hands.map((hand) => (
           <Group key={hand} title={t(`hands.${hand}Hand` as StringKey)}>
-            {GESTURES.map((gesture) => {
+            {(hand === 'both' ? BOTH_GESTURES : GESTURES).map((gesture) => {
               const binding = map.find((b) => b.hand === hand && b.gesture === gesture) ?? { hand, gesture, action: { kind: 'none' } }
               const id = `${hand} ${gesture}`
               return (
@@ -205,7 +206,7 @@ function GestureEditor({ binding: b, nothing, onChange }: { binding: Binding; no
           value={action.kind === 'keys' ? 'keys' : String(options.findIndex((o) => same(o, action)))}
           options={[
             ...options.map((o, i) => ({ value: String(i), label: o.kind === 'none' ? nothing : label(o) })),
-            { value: 'keys', label: t('hands.do.keys') }
+            ...(gesture === 'bothPinch' ? [] : [{ value: 'keys', label: t('hands.do.keys') }])
           ]}
           // A new action starts with its own usual wait.
           onChange={(v) => onChange({ ...b, holdMs: undefined, action: v === 'keys' ? { kind: 'keys', keys: '' } : options[Number(v)] })}
@@ -246,6 +247,7 @@ function GestureEditor({ binding: b, nothing, onChange }: { binding: Binding; no
           </span>
         </label>
       )}
+      {action.kind === 'window' && <p className="muted small">{t('hands.windowHint')}</p>}
       {action.kind === 'dictate' && !action.hold && <p className="muted small">{t('hands.dictateHint')}</p>}
     </div>
   )

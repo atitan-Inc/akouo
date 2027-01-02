@@ -16,6 +16,7 @@ export interface Output {
   steer: [number, number] // screen points a second, y down
   scroll: number // points a second, above 0 scrolls up
   pointing: boolean // a hand is in the steering shape, moving or not
+  window?: [number, number, number, number] // move x, y and grow width, height, in points since both hands took hold
   events: HandEvent[]
 }
 
@@ -43,6 +44,9 @@ const DRAG_GAP = 0.4 // fingers are closed while dragging, so this gap is assume
 const TWO_FINGER_GAIN = 2500 // points for each picture height
 const SCROLL_LOCK = 500 // after scrolling one way, before the other way counts
 const TREMOR = 0.04 // picture heights a second; slower does not set a direction
+
+const WINDOW_GAIN = 2000 // points for each picture height
+const GROW_START = 0.03 // the hands must part or close this much first, so moving keeps the size
 
 const THUMB_LEVEL = 35 // degrees: within this is sideways
 const THUMB_UP = 60
@@ -114,6 +118,7 @@ export class Controller {
   /** The app sets this too, since dictation can start, fail or end without a gesture. */
   dictating = false
   speed = 1
+  private grip: { mid: [number, number]; apart: [number, number] } | null = null // both hands hold the window
   private hands: Record<Side, Hand> = { left: new Hand('left'), right: new Hand('right') }
 
   constructor(private reader: Reader, private map: GestureMap) {}
@@ -149,7 +154,50 @@ export class Controller {
       if (changed) this.change(hand, frame.t, out)
       this.during(hand, seen, frame.t, out)
     }
+    this.window(out)
     return out
+  }
+
+  get holdingWindow(): boolean {
+    return !!this.grip
+  }
+
+  /**
+   * True if this pinch completes one with both hands. Not if the other hand's pinch is already pressing
+   * something: letting go of that would click.
+   */
+  private takeWindow(hand: Hand): boolean {
+    const mate = this.hands[hand.side === 'left' ? 'right' : 'left']
+    if (bindingFor(this.map, 'both', 'bothPinch')?.action.kind !== 'window') return false
+    if (hand.shape !== 'pinchIndex' || (mate.shape !== 'pinchIndex' && mate.raw !== 'pinchIndex') || mate.release) return false
+    mate.waiting = null
+    this.grip = this.gripNow()
+    return true
+  }
+
+  private gripNow() {
+    const [a, b] = [this.hands.left.at, this.hands.right.at]
+    return {
+      mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as [number, number],
+      apart: [Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])] as [number, number]
+    }
+  }
+
+  private window(out: Output): void {
+    const { grip } = this
+    if (!grip) return
+    const holds = (h: Hand) => h.shape === 'pinchIndex' || h.raw === 'pinchIndex'
+    if (!holds(this.hands.left) || !holds(this.hands.right)) {
+      this.grip = null
+      return
+    }
+    const now = this.gripNow()
+    const grow = [0, 1].map((i) => {
+      const by = now.apart[i] - grip.apart[i]
+      return Math.sign(by) * Math.max(0, Math.abs(by) - GROW_START) * WINDOW_GAIN
+    })
+    // The picture is not mirrored.
+    out.window = [(grip.mid[0] - now.mid[0]) * WINDOW_GAIN, (now.mid[1] - grip.mid[1]) * WINDOW_GAIN, grow[0], grow[1]]
   }
 
   private bound(hand: Hand, gesture: Gesture) {
@@ -185,6 +233,7 @@ export class Controller {
     hand.slid = false
 
     const { shape } = hand
+    if (this.grip || this.takeWindow(hand)) return
     if (!shape || shape === 'thumb' || shape === 'pinky') return // these depend on what comes next
     if (shape === 'fist' && this.dictating && this.dictates(hand.side)) {
       hand.waiting = { gesture: 'finish', until: t + FINISH_MS, from: hand.at }
