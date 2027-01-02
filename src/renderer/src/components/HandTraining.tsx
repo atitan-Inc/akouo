@@ -9,6 +9,7 @@ import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { chime } from '../recorder'
 import { useApp } from '../state'
+import { GestureHand } from './GestureHand'
 import { Notice, Toggle } from './ui'
 
 const BONES: Record<Finger, number[]> = {
@@ -160,6 +161,7 @@ export function HandTraining({ onClose }: { onClose: () => void }) {
           <h1>{t('hands.step', { n: String(tr.step + 1), total: String(SHAPES.length), name: t(`hands.shape.${tr.shape}` as StringKey) })}</h1>
           <p>{t(`hands.how.${tr.shape}` as StringKey)}</p>
           <div className="hands-sides">
+            <GestureHand shape={tr.shape} turning={state === 'turn'} />
             {SIDES.map((side) => {
               const { checks, progress } = tr.hands[side]
               return (
