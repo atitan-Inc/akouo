@@ -74,8 +74,27 @@ function blend(a, b, k) {
 }
 
 // ---------- Drawing
+/** Rounds the corners of a path. */
+function soften(path, closed, times = 3) {
+  for (; times; times--) {
+    const next = closed ? [] : [path[0]]
+    for (let i = 0; i < path.length - (closed ? 0 : 1); i++) {
+      const [p, q] = [path[i], path[(i + 1) % path.length]]
+      next.push(mix3(p, q, 0.25), mix3(p, q, 0.75))
+    }
+    if (!closed) next.push(path.at(-1))
+    path = next
+  }
+  return path
+}
+
+const PALM = [[-0.105, -0.25, 0], [-0.13, -0.05, 0], [-0.2, 0.1, 0], [-0.27, 0.32, 0.03], [-0.3, 0.6, 0.02], [-0.32, 0.93, 0], [-0.1, 0.98, 0], [0.11, 0.95, 0], [0.3, 0.83, 0], [0.29, 0.5, 0], [0.2, 0.2, 0], [0.13, -0.02, 0], [0.105, -0.25, 0]]
+const ARM = [[0, 0.1, 0], [0, -1.6, 0]]
+const WIDTHS = [[0.3, 0.2], [0.225, 0.175], [0.23, 0.18], [0.225, 0.175], [0.2, 0.155]] // of each finger, at its base and tip
+const ROOT = 0.16 // how far into the palm a finger starts, so that it grows out of it
+
 /** at: the middle of the palm. turn: degrees clockwise. flip: degrees around the forearm; 180 shows the back. */
-function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line = Math.max(1.5, size * 0.035), ink, skin }) {
+function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line = Math.max(1.5, size * 0.035), ink, skin, soft }) {
   const mirror = side === 'left' ? -1 : 1
   const [s, k] = [Math.sin(rad(turn)), Math.cos(rad(turn))]
   const [fs, fk] = [Math.sin(rad(flip)), Math.cos(rad(flip))]
@@ -83,56 +102,65 @@ function drawHand(c, pose, { at, size, side = 'right', turn = 0, flip = 0, line 
     const [x, y, z] = [x0 * fk + z0 * fs, y0 - 0.55, z0 * fk - x0 * fs]
     return [at[0] + mirror * (x * k + y * s) * size, at[1] - (y * k - x * s) * size, z]
   }
-  const all = joints(pose).map(place)
-  const lines = [0, 1, 2, 3, 4].map((f) => ({ path: f ? all.slice(f * 4 + 1, f * 4 + 5) : all.slice(1, 5), width: (f === 4 ? 0.19 : f ? 0.215 : 0.24) * size, f }))
-  const palm = [[-0.17, 0.02, 0], [-0.26, 0.3, 0.04], [-0.32, 0.9, 0], [-0.1, 0.96, 0], [0.11, 0.92, 0], [0.3, 0.81, 0], [0.24, 0.35, 0], [0.17, 0.02, 0]].map(place)
-  const arm = [[0, 0.05, 0], [0, -1.6, 0]].map(place)
-  c.lineCap = c.lineJoin = 'round'
-  const trace = (path, closed) => {
+  const stroke = (path, width, color, closed) => {
     c.beginPath()
     path.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)))
     if (closed) c.closePath()
-  }
-  const stroke = (path, width, color, closed) => {
-    trace(path, closed)
     c.lineWidth = width
-    c.strokeStyle = color
+    c.strokeStyle = c.fillStyle = color
     c.stroke()
-    if (closed) {
-      c.fillStyle = color
-      c.fill()
+    if (closed) c.fill()
+  }
+  c.lineCap = c.lineJoin = 'round'
+
+  const all = joints(pose)
+  const fingers = WIDTHS.map(([wide, narrow], f) => {
+    const bones = f ? all.slice(f * 4 + 1, f * 4 + 5) : all.slice(1, 5)
+    if (f) bones.unshift([bones[0][0] * 0.94, bones[0][1] - ROOT, 0])
+    const path = soften(bones).map(place)
+    const far = [0] // along the finger, as it is seen
+    for (let i = 1; i < path.length; i++) far.push(far[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]))
+    const width = (i) => mix(wide, narrow, i / (path.length - 1)) * size
+    const start = (f ? ROOT + 0.04 : 0.34) * size // the palm's outline takes care of it up to here
+    // Folded behind the palm, not just pointing away past its edge.
+    const [x, y, z] = bones.at(-1)
+    const hidden = y < 1 && Math.abs(x * fk + z * fs) < 0.3 * Math.abs(fk) + 0.1 && path.reduce((sum, p) => sum + p[2], 0) / path.length < -0.1
+    return { f, path, far, width, start, hidden, tip: path.at(-1)[2] }
+  })
+  /**
+   * Paints a finger from its base to its tip, each bit over the last. A line then shows only where
+   * the finger passes over something, itself included, and never across it at a joint.
+   */
+  const paint = ({ f, path, far, width, start }) => {
+    for (let i = 1; i < path.length; i++) {
+      const w = width(i)
+      if (far[i] > start) stroke(path.slice(i - 1, i + 1), w + line * 2, ink)
+      let from = i - 1
+      while (from > 0 && far[i - 1] - far[from] < w / 2 + line * 1.5) from--
+      stroke(path.slice(from, i + 1), w, skin)
     }
-  }
-  // Fingers bent towards the viewer lie over the palm, with their own outline. Bent away, they are behind it.
-  const depth = ({ path }) => path.reduce((sum, p) => sum + p[2], 0) / path.length
-  const over = lines.filter((l) => depth(l) > 0.13).sort((a, b) => depth(a) - depth(b))
-  const behind = lines.filter((l) => depth(l) < -0.13)
-  const flat = lines.filter((l) => !over.includes(l) && !behind.includes(l))
-  const body = (color, extra) => {
-    stroke(arm, 0.4 * size + extra, color)
-    stroke(palm, 0.22 * size + extra, color, true)
-    for (const l of flat) stroke(l.path, l.width + extra, color)
-  }
-  // The fingertips that make the gesture are filled in.
-  const tip = ({ path, width, f }) => {
-    if (!pose.show?.includes(f) || size < 45) return // too small to see
+    // A soft pad marks the fingertips that make the gesture. They cannot be seen from behind.
+    if (!pose.show?.includes(f) || size < 45 || fk < 0) return
+    const [x, y] = path.at(-1)
     c.beginPath()
-    c.arc(path[3][0], path[3][1], width * 0.27, 0, Math.PI * 2)
-    c.fillStyle = ink
+    c.arc(x, y, width(path.length - 1) * 0.3, 0, Math.PI * 2)
+    c.fillStyle = soft
     c.fill()
   }
-  for (const l of behind) {
-    stroke(l.path, l.width + line * 2, ink)
-    stroke(l.path, l.width, skin)
-    tip(l)
+  const order = [...fingers].sort((a, b) => a.tip - b.tip)
+  for (const o of order) if (o.hidden) paint(o)
+  const palm = soften(PALM, true).map(place)
+  const arm = ARM.map(place)
+  // The palm, the forearm and the roots of the fingers share one outline.
+  for (const [extra, color] of [[line * 2, ink], [0, skin]]) {
+    stroke(arm, 0.42 * size + extra, color)
+    stroke(palm, 0.21 * size + extra, color, true)
+    for (const { f, path, far, width, start, hidden } of order) {
+      if (hidden && !f) continue
+      for (let i = 1; i < path.length && far[i - 1] < start; i++) stroke(path.slice(i - 1, i + 1), width(i) + extra, color)
+    }
   }
-  body(ink, line * 2)
-  body(skin, 0)
-  for (const l of over) {
-    stroke(l.path, l.width + line * 2, ink)
-    stroke(l.path, l.width, skin)
-  }
-  for (const l of lines) if (!behind.includes(l)) tip(l)
+  for (const o of order) if (!o.hidden) paint(o)
 }
 
 // ---------- Movement. p runs from 0 to 1 and starts over; `on` is how far the gesture is made.
@@ -357,7 +385,7 @@ export function draw(canvas, options, p) {
   const hand = (which, x, y, size) => {
     const [dx, dy] = (!icon && m.move) || [0, 0]
     const part = (m.part ?? 0) * (which === 'left' ? -9 : 9)
-    drawHand(c, m.pose, { at: [x + dx * size + part, y - dy * size], size, side: which, turn: m.turn ?? 0, flip: (m.flip ?? 0) + (back ? 180 : 0), line: icon ? 3 : undefined, ...col })
+    drawHand(c, m.pose, { at: [x + dx * size + part, y - dy * size], size, side: which, turn: m.turn ?? 0, flip: (m.flip ?? 0) + (back ? 180 : 0), line: icon ? 2.8 : undefined, ...col })
   }
   const pair = (x, y, size) => {
     hand('left', x, y, size)
