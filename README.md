@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/github/license/atitan-Inc/akouo)](LICENSE)
 ![Mac, Windows and Linux](https://img.shields.io/badge/platform-Mac%20%7C%20Windows%20%7C%20Linux-1b1b1b)
 
-**Speak, mouth, sign or point.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
+**Speak, point, work.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
 
 akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation sends a short clip to OpenAI, and AI cleanup or cloud speech-to-text, if you turn them on, use the service you pick. The downloadable app also shares silent dictation clips with aTitan unless you turn that off: see [Privacy and training data](#privacy-and-training-data).
 
