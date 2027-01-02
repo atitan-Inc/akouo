@@ -3,12 +3,12 @@ import { ChordWatch, modifierChord } from '@shared/chord'
 
 const CHORD = 'Command+Control+Alt'
 /** Feeds key presses ('+Meta') and releases ('-Meta') in order, and returns what fired. */
-function play(watch: ChordWatch, keys: string): string[] {
+function play(watch: ChordWatch, keys: string, now = 0): string[] {
   const fired: string[] = []
   for (const k of keys.split(' ')) {
-    if (k[0] === '+') watch.down(k.slice(1))
+    if (k[0] === '+') watch.down(k.slice(1), now)
     else {
-      const chord = watch.up(k.slice(1))
+      const chord = watch.up(k.slice(1), now)
       if (chord) fired.push(chord)
     }
   }
@@ -59,6 +59,25 @@ describe('a shortcut of modifier keys alone', () => {
     expect(play(watch, once)).toEqual([CHORD])
     expect(play(watch, '+Meta +K -K -Meta')).toEqual([])
     expect(play(watch, once)).toEqual([CHORD])
+  })
+
+  it('forgets a key whose release was lost, after five seconds without a word from it', () => {
+    for (const lost of ['+Meta +Ctrl +Q', '+MetaRight', '+Meta +Ctrl -Meta']) {
+      const watch = new ChordWatch()
+      play(watch, lost)
+      expect(play(watch, '+Meta +Ctrl +Alt -Alt -Ctrl -Meta', 5001), lost).toEqual([CHORD])
+    }
+    const watch = new ChordWatch()
+    play(watch, '+Ctrl')
+    expect(watch.held(5000)).toEqual(['Control'])
+    expect(watch.held(5001)).toEqual([])
+  })
+
+  it('does not take a forgotten key for a smaller shortcut', () => {
+    const watch = new ChordWatch()
+    play(watch, '+Meta')
+    play(watch, '+Ctrl +Alt', 4000)
+    expect(play(watch, '-Alt -Ctrl -Meta', 5500)).toEqual([])
   })
 
   it('can be spoiled, by a click for one', () => {

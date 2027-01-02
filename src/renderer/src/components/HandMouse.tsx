@@ -6,7 +6,7 @@ import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { Group, Section } from '../pages/Settings'
 import { shortcutLabel, useApp } from '../state'
-import { sameShortcut, usedForDictation } from '@shared/signs/library'
+import { sameShortcut, shortcutTaken, usedForDictation } from '@shared/signs/library'
 import { ShortcutInput, shortcutProblem } from './KeyInputs'
 import { GestureHand, effectOf, labelOf } from './GestureHand'
 import { HandTraining } from './HandTraining'
@@ -62,14 +62,14 @@ function ShortcutRow() {
   const { settings: s, update } = useApp()
   const { hotkey } = s.hands
   const [ok, setOk] = useState(true)
-  const clash = (key: string) => usedForDictation(key, s) || sameShortcut(key, s.signing.hotkey)
+  const clash = (key: string) => shortcutTaken('hands', key, s)
   useEffect(() => {
     const check = () => void window.akouo.app.handsShortcutOk().then(setOk)
     check()
     return window.akouo.engine.onHotkeys(check)
   }, [hotkey, s.signing.hotkey, s.toggleHotkey, s.silent.hotkey])
   const save = async (next: string) => {
-    if (next && clash(next)) return t('sign.shortcutClash')
+    if (clash(next)) return t('sign.shortcutClash')
     await update({ hands: { ...s.hands, hotkey: next } })
     const works = await window.akouo.app.handsShortcutOk()
     setOk(works)

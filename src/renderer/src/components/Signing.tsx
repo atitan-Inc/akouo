@@ -12,7 +12,7 @@ import {
   lettersToSetUp,
   removeSign,
   renameSign,
-  sameShortcut,
+  shortcutTaken,
   teachState,
   upsertSign,
   usedForDictation
@@ -456,13 +456,14 @@ export function SigningSection() {
 
   const setSigning = (patch: Partial<typeof s.signing>) => update({ signing: { ...s.signing, ...patch } })
   const setShortcut = async (hotkey: string) => {
-    if (usedForDictation(hotkey, s) || sameShortcut(hotkey, s.hands.hotkey)) return t('sign.shortcutClash')
+    const { available } = await window.akouo.hands.status()
+    if (shortcutTaken('signing', hotkey, s, available)) return t('sign.shortcutClash')
     await setSigning({ hotkey })
     const ok = await window.akouo.app.signingShortcutOk()
     setShortcutOk(ok)
     return ok
   }
-  const clashes = usedForDictation(s.signing.hotkey, s) || sameShortcut(s.signing.hotkey, s.hands.hotkey)
+  const clashes = usedForDictation(s.signing.hotkey, s)
 
   const exportSigns = async () => {
     setArea('move')

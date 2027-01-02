@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, defaultShortcuts, withDefaults } from '@shared/defaults'
 import { pressHandsShortcut } from '@shared/hands/shortcut'
-import { handsShortcutUsable, signingShortcutUsable } from '@shared/signs/library'
+import { handsShortcutUsable, shortcutTaken, signingShortcutUsable } from '@shared/signs/library'
 
 const OLD = 'Control+Alt+S'
 
@@ -49,9 +49,29 @@ describe('two things on one shortcut', () => {
     hands: { ...DEFAULT_SETTINGS.hands, hotkey: hands }
   })
 
-  it('is refused between signing and hand mouse, both ways', () => {
+  it('is refused for whichever is being changed, between signing and hand mouse', () => {
+    const s = settings('Control+Alt+S', 'Control+Alt+H')
+    expect(shortcutTaken('signing', 'Control+Alt+H', s)).toBe(true)
+    expect(shortcutTaken('hands', 'Control+Alt+S', s)).toBe(true)
+    expect(shortcutTaken('signing', 'Control+Alt+S', s)).toBe(false) // its own
+    expect(shortcutTaken('hands', '', s)).toBe(false)
+  })
+
+  it('is refused for voice and silent dictation too', () => {
+    const s = settings('Control+Alt+S', 'Control+Alt+H')
+    for (const use of ['voice', 'silent'] as const) {
+      expect(shortcutTaken(use, 'Control+Alt+S', s)).toBe(true)
+      expect(shortcutTaken(use, 'Control+Alt+H', s)).toBe(true)
+      expect(shortcutTaken(use, 'Control+Alt+H', s, false)).toBe(false) // no hand mouse here
+      expect(shortcutTaken(use, 'Control+Alt+J', s)).toBe(false)
+    }
+    expect(shortcutTaken('silent', 'Control+Shift+Space', s)).toBe(true)
+    expect(shortcutTaken('signing', 'Control+Shift+L', s)).toBe(true)
+  })
+
+  it('leaves signing working, and not hand mouse, if both are saved with it', () => {
     const same = settings('Control+Alt+H', 'Control+Alt+H')
-    expect(signingShortcutUsable(same)).toBe(false)
+    expect(signingShortcutUsable(same)).toBe(true)
     expect(handsShortcutUsable(same)).toBe(false)
     const apart = settings('Control+Alt+S', 'Control+Alt+H')
     expect(signingShortcutUsable(apart)).toBe(true)
@@ -60,8 +80,8 @@ describe('two things on one shortcut', () => {
 
   it('sees the same modifier keys whatever order they are written in', () => {
     const same = settings('Command+Control+Alt', 'Alt+Command+Control')
-    expect(signingShortcutUsable(same)).toBe(false)
     expect(handsShortcutUsable(same)).toBe(false)
+    expect(shortcutTaken('signing', same.hands.hotkey, same)).toBe(true)
   })
 
   it('refuses hand mouse a voice or silent dictation shortcut', () => {

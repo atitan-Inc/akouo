@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { CleanupMode, RecordingMode } from '@shared/types'
+import type { CleanupMode, RecordingMode, Settings } from '@shared/types'
 import { SPOKEN_LANGUAGES, UI_LANGUAGES } from '@shared/languages'
 import { AI_PROVIDERS, aiProvider } from '@shared/providers'
 import { SILENT_MODELS, silentModel } from '@shared/silentModels'
 import { useT } from '../i18n'
 import { useApp } from '../state'
+import { shortcutTaken, type ShortcutUse } from '@shared/signs/library'
 import { usualLeavesComputer } from '@shared/autoRows'
 import { HoldKeyPicker, ShortcutInput } from '../components/KeyInputs'
 import { CameraSelect } from '../components/CameraSelect'
@@ -111,6 +112,12 @@ export function Group({ title, children }: { title?: string; children: React.Rea
   )
 }
 
+// Whether one of akouo's other shortcuts has these keys. Hand mouse's counts only where it exists.
+async function taken(use: ShortcutUse, hotkey: string, s: Settings) {
+  const { available } = await window.akouo.hands.status()
+  return shortcutTaken(use, hotkey, s, available)
+}
+
 // ---------- General ----------
 function GeneralSection() {
   const t = useT()
@@ -129,6 +136,7 @@ function GeneralSection() {
   }, [])
 
   const setShortcut = async (accel: string) => {
+    if (await taken('voice', accel, s)) return t('sign.shortcutClash')
     const res = await update({ toggleHotkey: accel })
     const ok = !!res && res.toggleOk
     setShortcutError(!ok)
@@ -335,7 +343,7 @@ function SilentSection({ go }: { go: (s: SettingsSection) => void }) {
   const [silentOk, setSilentOk] = useState(true)
   const setSilent = (patch: Partial<typeof s.silent>) => update({ silent: { ...s.silent, ...patch } })
   const setSilentShortcut = async (hotkey: string) => {
-    if (hotkey === s.toggleHotkey) return false
+    if (await taken('silent', hotkey, s)) return t('sign.shortcutClash')
     await setSilent({ hotkey })
     const ok = await window.akouo.app.silentShortcutOk()
     setSilentOk(ok)

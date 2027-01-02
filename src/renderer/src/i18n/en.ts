@@ -324,6 +324,7 @@ export const en = {
   'set.openData': 'Open data folder',
   'set.saved': 'Saved',
   'set.shortcutFailed': 'That shortcut is taken by another app. Try a different one.',
+  'set.shortcutNoChord': 'A shortcut made only of modifier keys isn’t available on this computer. Pick one with another key too.',
   'set.shortcutNeedsAccess': 'A shortcut made only of ⌘, ⌃, ⌥ and ⇧ needs Accessibility permission. Allow akouo in System Settings → Privacy & Security → Accessibility.',
 
   'hands.title': 'Hand mouse',

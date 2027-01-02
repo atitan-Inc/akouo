@@ -250,9 +250,8 @@ function registerHotkeys(settings: Settings) {
     onHoldTap: () => dictation.isSilent && dictation.stop(),
     onSilent: () => dictation.toggleSilent(),
     onSigning: () => dictation.toggleSigning(),
-    // Later, not now: changing settings registers the shortcuts again, and doing that from inside the
-    // shortcut's own call makes it fire over and over.
-    onHands: () => void setImmediate(toggleHands)
+    // Only where there is a hand mouse: the same check its Settings section makes.
+    onHands: hands.status().available ? toggleHands : undefined
   })
 }
 

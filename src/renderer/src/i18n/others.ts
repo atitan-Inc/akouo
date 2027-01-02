@@ -4,6 +4,7 @@ type Partial = { [K in StringKey]?: string }
 
 // Translations of the most-used strings. Missing keys fall back to English.
 export const es: Partial = {
+  'set.shortcutNoChord': 'Un atajo hecho solo con teclas modificadoras no está disponible en este ordenador. Elige uno que incluya otra tecla.',
   'sign.shortcut': 'Atajo',
   'sign.shortcutClash': 'akouo ya usa este atajo para otra cosa. Elige otro.',
   'set.shortcutFailed': 'Ese atajo lo usa otra app. Prueba otro.',
@@ -124,6 +125,7 @@ export const es: Partial = {
 }
 
 export const fr: Partial = {
+  'set.shortcutNoChord': 'Un raccourci composé uniquement de touches de modification n’est pas disponible sur cet ordinateur. Choisissez-en un avec une autre touche.',
   'sign.shortcut': 'Raccourci',
   'sign.shortcutClash': 'akouo utilise déjà ce raccourci pour autre chose. Choisissez-en un autre.',
   'set.shortcutFailed': 'Ce raccourci est pris par une autre application. Essayez-en un autre.',
@@ -244,6 +246,7 @@ export const fr: Partial = {
 }
 
 export const de: Partial = {
+  'set.shortcutNoChord': 'Ein Tastenkürzel nur aus Sondertasten ist auf diesem Computer nicht verfügbar. Wähle eines mit einer weiteren Taste.',
   'sign.shortcut': 'Tastenkürzel',
   'sign.shortcutClash': 'akouo verwendet dieses Tastenkürzel bereits für etwas anderes. Wähle ein anderes.',
   'set.shortcutFailed': 'Dieses Tastenkürzel ist von einer anderen App belegt. Versuche ein anderes.',
@@ -364,6 +367,7 @@ export const de: Partial = {
 }
 
 export const pt: Partial = {
+  'set.shortcutNoChord': 'Um atalho feito só com teclas modificadoras não está disponível neste computador. Escolha um que inclua outra tecla.',
   'sign.shortcut': 'Atalho',
   'sign.shortcutClash': 'O akouo já usa este atalho para outra coisa. Escolha outro.',
   'set.shortcutFailed': 'Esse atalho está em uso por outro app. Tente outro.',
@@ -484,6 +488,7 @@ export const pt: Partial = {
 }
 
 export const ja: Partial = {
+  'set.shortcutNoChord': '修飾キーだけのショートカットは、このコンピュータでは使えません。ほかのキーを含むものを選んでください。',
   'sign.shortcut': 'ショートカット',
   'sign.shortcutClash': 'このショートカットは akouo の別の機能で使われています。別のものを選んでください。',
   'set.shortcutFailed': 'このショートカットは別のアプリが使っています。別のものをお試しください。',
@@ -604,6 +609,7 @@ export const ja: Partial = {
 }
 
 export const zh: Partial = {
+  'set.shortcutNoChord': '此电脑无法使用仅由修饰键组成的快捷键。请选择包含其他按键的快捷键。',
   'sign.shortcut': '快捷键',
   'sign.shortcutClash': 'akouo 的其他功能已在使用此快捷键。请换一个。',
   'set.shortcutFailed': '此快捷键已被其他应用占用。请换一个。',

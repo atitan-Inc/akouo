@@ -158,8 +158,9 @@ function normalizeKey(code: string, key: string): string | null {
   return map[code] ?? (key.length === 1 ? key.toUpperCase() : null)
 }
 
-/** Why a shortcut isn't working. On a Mac, modifier keys alone need Accessibility permission. */
-export const shortcutProblem = (accel: string): StringKey => (mac() && modifierChord(accel) ? 'set.shortcutNeedsAccess' : 'set.shortcutFailed')
+/** Why a shortcut isn't working. Modifier keys alone need the keyboard watcher, and on a Mac its permission. */
+export const shortcutProblem = (accel: string): StringKey =>
+  !modifierChord(accel) ? 'set.shortcutFailed' : mac() ? 'set.shortcutNeedsAccess' : 'set.shortcutNoChord'
 
 // `onChange` answers true if the shortcut works, or else false or the reason to show.
 // `any` takes any keys at all: single ones, Escape and modifiers alone too.

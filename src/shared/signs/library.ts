@@ -205,17 +205,33 @@ type Shortcuts = Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'> & { hands
 /** The same keys, however the modifiers are ordered. */
 export const sameShortcut = (a: string, b: string): boolean => (modifierChord(a) ?? a) === (modifierChord(b) ?? b)
 
+export type ShortcutUse = 'voice' | 'silent' | 'signing' | 'hands'
+
+// Voice dictation has never refused silent dictation's keys.
+const REFUSED: Record<ShortcutUse, ShortcutUse[]> = {
+  voice: ['signing', 'hands'],
+  silent: ['voice', 'signing', 'hands'],
+  signing: ['voice', 'silent', 'hands'],
+  hands: ['voice', 'silent', 'signing']
+}
+
+/** Whether a change to one shortcut is refused because another of akouo's has those keys. */
+export function shortcutTaken(use: ShortcutUse, hotkey: string, s: Required<Shortcuts>, hasHandMouse = true): boolean {
+  const keys = { voice: s.toggleHotkey, silent: s.silent.hotkey, signing: s.signing.hotkey, hands: hasHandMouse ? s.hands.hotkey : '' }
+  return !!hotkey && REFUSED[use].some((other) => sameShortcut(hotkey, keys[other]))
+}
+
 /** Whether akouo already uses this shortcut for voice or silent dictation. */
 export function usedForDictation(hotkey: string, { toggleHotkey, silent }: Pick<Shortcuts, 'toggleHotkey' | 'silent'>): boolean {
   return sameShortcut(hotkey, toggleHotkey) || sameShortcut(hotkey, silent.hotkey)
 }
 
 /** Whether the signing shortcut can be registered without taking over another of akouo's. */
-export function signingShortcutUsable({ signing, hands, ...others }: Shortcuts): boolean {
-  return signing.enabled && !!signing.hotkey && !usedForDictation(signing.hotkey, others) && !sameShortcut(signing.hotkey, hands?.hotkey ?? '')
+export function signingShortcutUsable({ signing, ...others }: Shortcuts): boolean {
+  return signing.enabled && !!signing.hotkey && !usedForDictation(signing.hotkey, others)
 }
 
-/** The same for the hand mouse shortcut, which works whether hand mouse is on or off. */
+/** The same for the hand mouse shortcut, which works whether hand mouse is on or off. It gives way to signing's. */
 export function handsShortcutUsable({ signing, hands, ...others }: Shortcuts): boolean {
   const hotkey = hands?.hotkey
   return !!hotkey && !usedForDictation(hotkey, others) && !sameShortcut(hotkey, signing.hotkey)

@@ -1,4 +1,4 @@
-import { globalShortcut, systemPreferences } from 'electron'
+import { globalShortcut, powerMonitor, systemPreferences } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ export interface HotkeyHandlers {
   onHoldTap: () => void // the hold key was pressed and let go on its own, with no other key
   onSilent: () => void
   onSigning: () => void
-  onHands: () => void // the hand mouse shortcut
+  onHands?: () => void // the hand mouse shortcut; left out where there is no hand mouse
 }
 
 let hookStarted = false
@@ -83,10 +83,10 @@ function otherKey() {
   } else if (pushStarted && Date.now() - lastPushStart < 1500) {
     // A shortcut pressed right after the modifier: don't keep a half-second of recording.
     handlers?.onPushCancel()
+    pushStarted = false
   } else if (pushStarted) {
-    chordWatch.spoil() // a real dictation, so letting these keys go does nothing else
+    chordWatch.spoil() // a real dictation (letting go still stops it), so these keys do nothing else
   }
-  pushStarted = false
 }
 
 // fn (🌐) on a Mac comes from a small helper, since the keyboard hook can't see it.
@@ -179,6 +179,19 @@ function keyboardAllowed(): boolean {
 const chordsListening = () => hookStarted && keyboardAllowed()
 const deaf = (accel: string | null) => !!accel && !!modifierChord(accel) && !chordsListening()
 
+// A held shortcut repeats on some systems, which would turn things off and on again. A press is
+// taken only if that shortcut has been quiet for a moment.
+const REPEAT_MS = 500
+const lastPress = { signing: -Infinity, hands: -Infinity }
+function once(which: keyof typeof lastPress, run: () => void): () => void {
+  return () => {
+    const now = Date.now()
+    const repeat = now - lastPress[which] < REPEAT_MS
+    lastPress[which] = now
+    if (!repeat) run()
+  }
+}
+
 // Registers a shortcut with the system, or with the keyboard hook when it is modifier keys alone.
 function register(accel: string, run: () => void): boolean {
   const chord = modifierChord(accel)
@@ -223,10 +236,13 @@ function registerSigning(settings: Settings): boolean {
   if (!settings.signing.enabled) return true
   if (!signingShortcutUsable(settings)) return false
   try {
-    const ok = register(settings.signing.hotkey, () => {
-      console.log('[hotkeys] signing shortcut pressed')
-      handlers?.onSigning()
-    })
+    const ok = register(
+      settings.signing.hotkey,
+      once('signing', () => {
+        console.log('[hotkeys] signing shortcut pressed')
+        handlers?.onSigning()
+      })
+    )
     if (ok) registeredSigning = settings.signing.hotkey
     else console.warn('[hotkeys] could not register signing shortcut', settings.signing.hotkey)
     return ok
@@ -244,13 +260,18 @@ function unregisterHands(): void {
 function registerHands(settings: Settings): boolean {
   unregisterHands()
   const { hotkey } = settings.hands
-  if (!hotkey) return true
+  if (!hotkey || !handlers?.onHands) return true
   if (!handsShortcutUsable(settings)) return false
   try {
-    const ok = register(hotkey, () => {
-      console.log('[hotkeys] hand mouse shortcut pressed')
-      handlers?.onHands()
-    })
+    const ok = register(
+      hotkey,
+      once('hands', () => {
+        console.log('[hotkeys] hand mouse shortcut pressed')
+        // Later, not now: this changes settings, which registers the shortcuts again, and doing that
+        // from inside the shortcut's own call makes it fire over and over.
+        setImmediate(() => handlers?.onHands?.())
+      })
+    )
     if (ok) registeredHands = hotkey
     else console.warn('[hotkeys] could not register hand mouse shortcut', hotkey)
     return ok
@@ -316,18 +337,25 @@ function ensureHook(): boolean {
   hook.uIOhook.on('keydown', (e) => {
     if (capture) return onCaptureKey(e)
     const name = keyName(e.keycode) ?? ''
-    const held = chordWatch.held()
-    chordWatch.down(name)
+    const held = chordWatch.held(Date.now())
+    chordWatch.down(name, Date.now())
     if (pushCodes.has(e.keycode)) holdDown(startsChord(held, name))
     else otherKey()
   })
   hook.uIOhook.on('keyup', (e) => {
     if (capture) return onCaptureKeyUp(e)
     if (pushCodes.has(e.keycode)) holdUp()
-    const chord = chordWatch.up(keyName(e.keycode) ?? '')
+    const chord = chordWatch.up(keyName(e.keycode) ?? '', Date.now())
     if (chord) chords.get(chord)?.()
   })
-  hook.uIOhook.on('mousedown', () => chordWatch.spoil()) // a click with these keys is something else
+  // A click or a scroll with these keys is something else.
+  hook.uIOhook.on('mousedown', () => chordWatch.spoil())
+  hook.uIOhook.on('wheel', () => chordWatch.spoil())
+  // Releases are lost while the screen is locked or the computer asleep.
+  const forgetKeys = () => chordWatch.reset()
+  powerMonitor.on('lock-screen', forgetKeys)
+  powerMonitor.on('unlock-screen', forgetKeys)
+  powerMonitor.on('resume', forgetKeys)
   try {
     hook.uIOhook.start()
     hookStarted = true
