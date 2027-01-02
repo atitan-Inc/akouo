@@ -1,6 +1,6 @@
 appId: tech.atitan.akouo
 productName: akouo
-copyright: Copyright © 2026 aTitan
+copyright: Copyright © 2026 aTitan, Inc.
 directories:
   buildResources: resources
   output: dist
@@ -23,7 +23,7 @@ npmRebuild: false
 # .blockmap files); the GitHub workflow attaches them to a release, on a version tag only.
 publish:
   provider: github
-  owner: caydencolasse
+  owner: atitan-Inc
   repo: akouo
 asarUnpack:
   - "**/node_modules/uiohook-napi/**"
@@ -50,6 +50,8 @@ mac:
     NSMicrophoneUsageDescription: akouo listens only while you dictate, and turns your speech into text on your computer.
     NSCameraUsageDescription: akouo uses the camera for silent dictation and signing, to read your lips or your hands.
     NSAppleEventsUsageDescription: akouo asks System Events to press paste, so your words appear where you are typing.
+    # A thumbs up is a gesture in akouo, so macOS should not add fireworks to it.
+    NSCameraReactionEffectGesturesEnabledDefault: false
     LSUIElement: false
 dmg:
   title: akouo

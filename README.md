@@ -1,11 +1,19 @@
 # akouo
 
-**Private, local, multilingual voice dictation for your desktop.** Hold a key, speak, let go, and your words are typed wherever your cursor is: email, Slack, docs, the terminal, anything.
+[![Latest release](https://img.shields.io/github/v/release/atitan-Inc/akouo?label=release)](https://github.com/atitan-Inc/akouo/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/atitan-Inc/akouo/total?label=downloads)](https://github.com/atitan-Inc/akouo/releases)
+[![Build](https://github.com/atitan-Inc/akouo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/atitan-Inc/akouo/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/github/license/atitan-Inc/akouo)](LICENSE)
+![Mac, Windows and Linux](https://img.shields.io/badge/platform-Mac%20%7C%20Windows%20%7C%20Linux-1b1b1b)
 
-akouo is aTitan's private voice dictation app. By default nothing leaves your computer: your speech is turned into text by a model running on your own machine.
+**Speak, point, work.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
+
+akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation sends a short clip to OpenAI, and AI cleanup or cloud speech-to-text, if you turn them on, use the service you pick. The downloadable app also shares silent dictation clips with aTitan unless you turn that off: see [Privacy and training data](#privacy-and-training-data).
 
 - **Dictate anywhere.** Hold **fn, control, option or cmd** (or any key you pick) to talk, or press **Ctrl/⌘ + Shift + Space** to start and stop hands-free. **Esc** cancels.
+- **Dictate silently.** Mouth the words without a sound and akouo reads your lips with the camera, using OpenAI and your own API key.
 - **Type by signing.** Teach akouo your own signs for words and phrases, and fingerspell the rest. Camera pictures and hand movements never leave this computer. The text is handled like any other dictation. It is not sign language translation.
+- **Use your hands as the mouse (Mac).** Point to move, pinch to click, tilt your thumb to scroll. Other gestures start dictation, switch desktops, move windows, open apps or press any keys, and you can change what each one does. Teach it your hands in about two minutes. Camera pictures never leave this computer.
 - **99 languages supported.** Works best in widely spoken languages; larger speech models do better in the rest. Auto-detects what you're speaking, or pin a language. Optionally translate into English (offline) or into any language (with AI cleanup).
 - **Clean text, not raw transcripts.** Fillers ("um", "euh", "えーと"…) are removed, spacing and capitals fixed. Say "new line" or "new paragraph". Turn on AI cleanup to fix grammar, drop false starts and format lists.
 - **Your choice of AI.** Apple Intelligence on your Mac, open-source models on your own computer (Qwen, Llama, Gemma, Mistral, DeepSeek via Ollama or LM Studio), or Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Groq and OpenRouter with your own API key. Keys are stored in your system keychain.
@@ -17,17 +25,17 @@ akouo is aTitan's private voice dictation app. By default nothing leaves your co
 
 ## Download
 
-- **Mac (Apple silicon):** [akouo-mac-apple-silicon.dmg](https://github.com/caydencolasse/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
-- **Windows:** [akouo-windows-setup.exe](https://github.com/caydencolasse/akouo/releases/latest/download/akouo-windows-setup.exe)
+- **Mac (Apple silicon, M1 and later):** [akouo-mac-apple-silicon.dmg](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
+- **Windows:** [akouo-windows-setup.exe](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-windows-setup.exe)
 
-The installers aren't signed by Apple or Microsoft yet. On a Mac, the first time you open akouo, allow it in System Settings → Privacy & Security; on Windows, choose More info → Run anyway.
+The Mac app is signed and notarized by Apple. The Windows installer isn't signed by Microsoft yet: the first time you open it, choose More info → Run anyway.
 
 ### Updates
 
 The downloadable app updates itself. It looks at this repository's releases shortly after it opens and every six hours, downloads a newer version in the background, and installs it the next time akouo quits. It never restarts by itself: when an update is ready you get a **Restart** button (in the app and in the tray menu), which is refused while you are dictating. The check sends no information about you or what you dictate; GitHub sees what any download shows (your computer's internet address), and the request can name the akouo version you have. Turn it off with **Settings → System → Update automatically** (in a copy that can only tell you about a new version, the switch reads **Check for new versions automatically**); with it off akouo does not check by itself. **Check now** is in the same place and still works.
 
 - **Windows:** updates install by themselves. The desktop shortcut is made when akouo is first installed; if you delete it, neither an update nor installing again puts it back.
-- **Mac:** updates install by themselves once the app is signed with an Apple Developer ID. Until then, akouo tells you a new version is out and opens the download page.
+- **Mac:** updates install by themselves. If your copy is from before the Mac app was signed, download the new version and install it by hand once; later updates install by themselves.
 - **A copy you build from this source** never checks for updates.
 
 ## Plans
@@ -44,14 +52,14 @@ Your dictations, audio, history and summaries stay on your computer. In the down
 
 akouo can run an MCP server on your computer, so AI tools such as Claude, Claude Code and Cursor can read your daily summaries and search what you dictated. Turn it on in Settings → MCP and copy the setup for your app. It listens on `127.0.0.1` only and needs the access key shown there.
 
-Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel.
+Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun(<commit id>)` on a pull request builds a preview (its Cloud Build check shows the exact text). To release the app, set the version in `package.json`, merge, and push a matching tag such as `v0.3.0`; it is published only if both the Mac and Windows builds pass.
 
 ## Quick start (from source)
 
 You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
-git clone https://github.com/caydencolasse/akouo.git
+git clone https://github.com/atitan-Inc/akouo.git
 cd akouo
 npm install
 npm run dev

@@ -16,7 +16,7 @@ export const useApp = () => useContext(AppContext)
 export function shortcutLabel(accel: string, platform: string): string {
   const mac = platform === 'darwin'
   const names: Record<string, string> = mac
-    ? { CommandOrControl: '⌘', CmdOrCtrl: '⌘', Command: '⌘', Cmd: '⌘', Control: '⌃', Ctrl: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Space: 'Space' }
+    ? { CommandOrControl: '⌘', CmdOrCtrl: '⌘', Command: '⌘', Cmd: '⌘', Control: '⌃', Ctrl: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Left: '←', Right: '→', Up: '↑', Down: '↓' }
     : { CommandOrControl: 'Ctrl', CmdOrCtrl: 'Ctrl', Control: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Super: 'Win' }
   const parts = accel.split('+').filter(Boolean).map((p) => names[p] ?? p)
   return parts.join(mac ? '' : '+')

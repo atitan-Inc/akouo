@@ -476,3 +476,41 @@ select {
 .auto-picker select { max-width: 260px; }
 @container (max-width: 480px) { .auto-row { grid-template-columns: minmax(0, 1fr) auto; } .auto-model { grid-row: 2; grid-column: 1 / -1; } }
 .entry-by { margin: 6px 0 0; }
+
+/* ---------- Hand mouse ---------- */
+.hands-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
+.hands-gesture { display: flex; justify-content: space-between; gap: 14px; width: calc(100% + 24px); margin: 0 -12px; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; padding: 11px 12px; border-radius: var(--radius-sm); font-size: 13.5px; transition: background 120ms ease; }
+.hands-gesture b { font-weight: 500; text-align: right; }
+.hands-gesture span { color: var(--text-2); }
+.hands-gesture:not(.on):hover { background: var(--surface-2); }
+.hands-gesture:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.hands-gesture.unset b { font-weight: 400; color: var(--text-2); }
+.hands-editor { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 16px; }
+.hands-editor label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 13px; }
+.hands-editor label > span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.hands-editor input[type='range'] { width: 110px; }
+.hands-gesture.on { background: var(--primary); }
+.hands-gesture.on, .hands-gesture.on span, .hands-gesture.on b { color: var(--primary-fg); }
+.hands-training { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px 24px 20px; background: var(--bg); }
+.hands-stage { position: relative; flex: 1 1 0; min-height: 0; aspect-ratio: 16 / 9; max-width: 100%; border-radius: var(--radius); overflow: hidden; background: #000; outline: 6px solid var(--line); }
+.hands-stage.hold { outline-color: #34c759; }
+.hands-stage.recording, .hands-stage.turn { outline-color: #ff453a; }
+.hands-stage video, .hands-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hands-stage video { object-fit: cover; transform: scaleX(-1); }
+.hands-badge { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 8px 24px; border-radius: var(--pill); font: 600 28px var(--font-brand); white-space: nowrap; color: #fff; background: #6b6b6b; }
+.hands-badge.position, .hands-badge.paused { background: #b45309; }
+.hands-badge.hold { background: #15803d; }
+.hands-badge.recording, .hands-badge.turn { background: #c81e1e; }
+.hands-badge.other { background: #b45309; }
+.hands-sides { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.hands-sides > div { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.hands-steps { flex: none; width: min(1100px, 100%); min-height: 230px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.hands-steps h1 { margin: 0; font: 600 30px/1.15 var(--font-brand); }
+.hands-steps p { margin: 0; font-size: 18px; color: var(--text-2); }
+.hands-steps progress { appearance: none; width: 100%; height: 8px; }
+.hands-steps progress::-webkit-progress-bar { background: var(--surface-2); border-radius: var(--pill); }
+.hands-steps progress::-webkit-progress-value { background: #ff453a; border-radius: var(--pill); }
+.hands-checks { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; min-height: 48px; align-content: start; font-size: 15px; font-weight: 500; }
+.hands-checks .ok { color: var(--ok); }
+.hands-checks .no { color: var(--danger); }
+.hands-buttons { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; }

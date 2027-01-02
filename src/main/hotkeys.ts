@@ -271,7 +271,8 @@ function ensureHook(): boolean {
 // ---------- Recording a new shortcut or hold key ----------
 // Done with the keyboard hook rather than the window, so it sees exactly the keys pressed, whatever
 // has focus and whatever the system menus do with them. Only one recording runs at a time.
-export type CaptureKind = 'shortcut' | 'holdKey'
+// 'keys' is for a gesture: any keys at all, single ones, Escape and modifiers alone too.
+export type CaptureKind = 'shortcut' | 'holdKey' | 'keys'
 export type CaptureEvent =
   | { id: number; held: string[] } // modifiers held so far
   | { id: number; done: string } // the finished shortcut or hold key
@@ -329,11 +330,12 @@ function onCaptureKey(e: { keycode: number }) {
     return
   }
   const mods = heldMods()
-  if (name === 'Escape' && !mods.length) return finishCapture({ cancelled: true })
-  const key = acceleratorKey(name)
+  const any = capture.kind === 'keys'
+  if (!any && name === 'Escape' && !mods.length) return finishCapture({ cancelled: true })
+  const key = any && name === 'Escape' ? name : acceleratorKey(name)
   if (!key) return
   const fKey = /^F\d+$/.test(key)
-  if (!fKey && (!mods.length || (mods.length === 1 && mods[0] === 'Shift'))) {
+  if (!any && !fKey && (!mods.length || (mods.length === 1 && mods[0] === 'Shift'))) {
     capture.send({ id: capture.id, refused: 'needModifier' })
     return
   }
@@ -341,9 +343,10 @@ function onCaptureKey(e: { keycode: number }) {
 }
 
 function onCaptureKeyUp(e: { keycode: number }) {
-  if (!capture || capture.kind !== 'shortcut') return
+  if (!capture || capture.kind === 'holdKey') return
   const mod = MOD_NAMES[keyName(e.keycode) ?? '']
   if (mod) {
+    if (capture.kind === 'keys' && capture.mods.has(mod)) return finishCapture({ done: heldMods().join('+') })
     // Left and right count as one, so only drop it if neither side is still down: simplest is to drop it.
     capture.mods.delete(mod)
     capture.send({ id: capture.id, held: heldMods() })

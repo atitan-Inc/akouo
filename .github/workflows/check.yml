@@ -1,0 +1,30 @@
+# Checks every pull request to main: types, tests, and that the Mac helpers compile.
+# It is given no secrets, so it is safe for pull requests from outside. Installers: build.yml.
+name: Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ['site/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Build the Mac helpers
+        run: bash scripts/setup-apple.sh
+      - run: npm test

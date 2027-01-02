@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
+import type { HandsFrame, HandsStatus, HandsView, HandsWatch } from '@shared/hands/messages'
+import type { Taught } from '@shared/hands/taught'
 import type { Frame, Library } from '@shared/signs/types'
 import type { RestartAnswer, RestartRefusal, UpdateStatus } from '@shared/updates'
 import type {
@@ -76,6 +78,18 @@ const api = {
     stats: (): Promise<Stats> => ipcRenderer.invoke('stats:get'),
     onAdded: (cb: (e: HistoryEntry) => void) => on('history:added', cb)
   },
+  hands: {
+    status: (): Promise<HandsStatus> => ipcRenderer.invoke('hands:status'),
+    onStatus: (cb: (s: HandsStatus) => void) => on('hands:status', cb),
+    // Sends hand points here while on. 'train' also keeps the hands from controlling anything.
+    watch: (how: HandsWatch): Promise<void> => ipcRenderer.invoke('hands:watch', how),
+    onFrame: (cb: (f: HandsFrame) => void) => on('hands:frame', cb),
+    pickApp: (): Promise<{ path: string; name: string } | null> => ipcRenderer.invoke('hands:pickApp'),
+    // Whether macOS's own shortcuts for changing desktop are on.
+    desktopKeys: (): Promise<boolean> => ipcRenderer.invoke('hands:desktopKeys'),
+    saveTraining: (taught: Taught): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', taught),
+    onView: (cb: (v: HandsView | null) => void) => on('hands:view', cb)
+  },
   signs: {
     // `problem` is something to tell the person about their signs file, in plain words.
     get: (): Promise<{ library: Library; problem?: string }> => ipcRenderer.invoke('signs:get'),
@@ -112,7 +126,7 @@ const api = {
     toggleSilent: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSilent'),
     toggleSigning: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSigning'),
     // Records the next keys pressed, anywhere: returns an id, or null when only the window can record.
-    captureKeys: (kind: 'shortcut' | 'holdKey'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
+    captureKeys: (kind: 'shortcut' | 'holdKey' | 'keys'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
     stopCapture: (id: number): Promise<void> => ipcRenderer.invoke('hotkeys:stopCapture', id),
     onCaptured: (
       cb: (e: { id: number; held?: string[]; done?: string; refused?: 'needModifier'; cancelled?: true }) => void

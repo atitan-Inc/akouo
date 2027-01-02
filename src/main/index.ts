@@ -1,7 +1,7 @@
 import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } from 'electron'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } from '@shared/types'
 import { practicePool, wordsWrong } from '@shared/practice'
@@ -22,7 +22,9 @@ import type { ExportFormat } from '@shared/summary'
 import { exportSigns, importSigns, saveSignsFromApp, saveTraceFromApp, signsForApp } from './signs'
 import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
+import { resourcesBin } from './paths'
 import {
+  binDir,
   dataDir,
   deleteHistory,
   getHistory,
@@ -40,12 +42,15 @@ import { mcpStatus, resetMcpToken, restartMcp, startMcp, stopMcp } from './mcp'
 import { applyUpdateSetting, checkNow, downloadNow, restartToUpdate, startUpdates, updateStatus } from './updates'
 import { systemOnline } from './online'
 import { say } from './say'
+import { HandMouse, desktopKeysOn } from './hands'
+import type { HandsView, HandsWatch } from '@shared/hands/messages'
 
 // Lets the floating pill find your face, so silent dictation records a close-up of your mouth.
 app.commandLine.appendSwitch('enable-experimental-web-platform-features')
 
 let mainWindow: BrowserWindow | null = null
 let overlay: BrowserWindow | null = null
+let handsWindow: BrowserWindow | null = null // dots and outline, over the whole screen the cursor is on
 let tray: Tray | null = null
 let hideTimer: NodeJS.Timeout | null = null
 let quitting = false
@@ -53,7 +58,7 @@ let quitting = false
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 const preload = join(__dirname, '../preload/index.js')
 
-function loadPage(win: BrowserWindow, page: 'index' | 'overlay') {
+function loadPage(win: BrowserWindow, page: 'index' | 'overlay' | 'hands') {
   if (isDev) win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${page}.html`)
   else win.loadFile(join(__dirname, `../renderer/${page}.html`))
 }
@@ -117,10 +122,76 @@ function createOverlay() {
   loadPage(overlay, 'overlay')
 }
 
+// Made the first time hand mouse needs it. Clicks go through it.
+function showHands(view: HandsView | null) {
+  if (handsWindow?.isDestroyed()) return // akouo is quitting
+  if (!view) return handsWindow?.hide()
+  const { bounds } = screen.getDisplayNearestPoint({ x: Math.round(view.cursor[0]), y: Math.round(view.cursor[1]) })
+  if (!handsWindow) {
+    handsWindow = new BrowserWindow({
+      ...bounds,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      focusable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      show: false,
+      enableLargerThanScreen: true, // so macOS lets it cover the menu bar
+      webPreferences: { preload, sandbox: false, contextIsolation: true, backgroundThrottling: false }
+    })
+    handsWindow.setAlwaysOnTop(true, 'screen-saver')
+    handsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    handsWindow.setIgnoreMouseEvents(true)
+    loadPage(handsWindow, 'hands')
+  }
+  const now = handsWindow.getBounds()
+  if (now.x !== bounds.x || now.y !== bounds.y || now.width !== bounds.width || now.height !== bounds.height) handsWindow.setBounds(bounds)
+  if (!handsWindow.isVisible()) handsWindow.showInactive()
+  const [dx, dy] = [bounds.x, bounds.y]
+  const { cursor, target } = view
+  handsWindow.webContents.send('hands:view', {
+    ...view,
+    cursor: [cursor[0] - dx, cursor[1] - dy],
+    target: target && [target[0] - dx, target[1] - dy, target[2], target[3]]
+  })
+}
+
 function showMain() {
   if (!mainWindow || mainWindow.isDestroyed()) createMainWindow()
   mainWindow?.show()
   mainWindow?.focus()
+}
+
+// ---------- Hand mouse ----------
+const hands = new HandMouse({
+  helper: () => (process.platform === 'darwin' ? ([join(resourcesBin(), 'akouo-hands'), join(binDir(), 'akouo-hands')].find((p) => existsSync(p)) ?? null) : null),
+  file: () => join(dataDir(), 'hands.json'),
+  prepareCamera,
+  onStatus: (s) => broadcast('hands:status', s),
+  onFrame: (f) => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('hands:frame', f),
+  dictate: (what) => {
+    if (what === 'start') dictation.start()
+    else if (what === 'finish') dictation.stop()
+    else dictation.cancel()
+    return dictation.current === 'recording'
+  },
+  openApp: (path) => void (path.endsWith('.app') && shell.openPath(path)),
+  onView: showHands
+})
+
+// Training fills the screen, so it can be read from where the hands are.
+let beforeTraining: Electron.Rectangle | null = null
+function watchHands(how: HandsWatch) {
+  if (how === 'train' && !beforeTraining && mainWindow && !mainWindow.isFullScreen() && !mainWindow.isMaximized()) {
+    beforeTraining = mainWindow.getBounds()
+    mainWindow.maximize()
+  } else if (how !== 'train' && how !== 'pause' && beforeTraining) {
+    mainWindow?.setBounds(beforeTraining)
+    beforeTraining = null
+  }
+  hands.watch(how)
 }
 
 // ---------- Dictation ----------
@@ -128,6 +199,8 @@ const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
     updateTray(e.state === 'recording', !!e.signing)
+    hands.setDictating(e.state === 'recording' && !e.silent && !e.signing)
+    hands.setCameraBusy(e.state === 'recording' && !!(e.silent || e.signing))
   },
   showOverlay: () => {
     if (hideTimer) clearTimeout(hideTimer)
@@ -261,6 +334,7 @@ function registerIpc() {
     if ('autoUpdate' in patch) applyUpdateSetting(next)
     // The tray's update line is written in the app's language.
     if ('uiLanguage' in patch) updateTray()
+    if ('hands' in patch) hands.apply(next.hands)
     if ('mcp' in patch) {
       if (next.mcp.enabled) restartMcp()
       else stopMcp()
@@ -396,6 +470,14 @@ function registerIpc() {
     resetMcpToken()
     return mcpStatus()
   })
+  ipcMain.handle('hands:status', () => hands.status())
+  ipcMain.handle('hands:watch', (_e, how: HandsWatch) => watchHands(['train', 'look', 'pause'].includes(how) ? how : 'off'))
+  ipcMain.handle('hands:pickApp', async () => {
+    const r = await dialog.showOpenDialog({ defaultPath: '/Applications', properties: ['openFile'], filters: [{ name: 'Apps', extensions: ['app'] }] })
+    return r.canceled ? null : { path: r.filePaths[0], name: basename(r.filePaths[0], '.app') }
+  })
+  ipcMain.handle('hands:desktopKeys', desktopKeysOn)
+  ipcMain.handle('hands:saveTraining', (_e, samples: unknown) => hands.saveTraining(samples))
   ipcMain.handle('dictation:cancel', () => dictation.cancel())
   ipcMain.handle('dictation:state', () => dictation.current)
 
@@ -494,6 +576,7 @@ app.whenReady().then(async () => {
   const settings = getSettings()
   registerHotkeys(settings)
   refreshAtLaunch(settings)
+  hands.apply(settings.hands)
   onAccountChange((a) => broadcast('account:changed', a))
   if (getSettings().silent.share && !getSettings().silent.shareSince) updateSettings({ silent: { ...getSettings().silent, shareSince: Date.now() } })
   startSharing()
@@ -523,6 +606,7 @@ app.on('before-quit', () => {
 })
 app.on('will-quit', () => {
   shutdownHotkeys()
+  hands.stop()
   stopMcp()
   stopApple()
 })
