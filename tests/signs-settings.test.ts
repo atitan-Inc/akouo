@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, withDefaults } from '@shared/defaults'
+import { DEFAULT_SETTINGS, defaultShortcuts, withDefaults } from '@shared/defaults'
 import { daysAgo, signingShortcutUsable, usedForDictation } from '@shared/signs/library'
 
 describe('signing settings', () => {
   it('signing is off by default with its own shortcut', () => {
-    expect(DEFAULT_SETTINGS.signing).toEqual({ enabled: false, hotkey: 'Control+Alt+S' })
+    expect(DEFAULT_SETTINGS.signing).toEqual({ enabled: false, hotkey: defaultShortcuts().signing })
   })
 
   it('old settings files gain signing without losing anything', () => {
@@ -15,7 +15,7 @@ describe('signing settings', () => {
 
   it('a partly saved signing setting is filled in', () => {
     const merged = withDefaults({ signing: { enabled: true } } as never)
-    expect(merged.signing).toEqual({ enabled: true, hotkey: 'Control+Alt+S' })
+    expect(merged.signing).toEqual({ enabled: true, hotkey: defaultShortcuts().signing })
   })
 
   it('a clashing shortcut is not registered', () => {

@@ -81,6 +81,8 @@ const api = {
   hands: {
     status: (): Promise<HandsStatus> => ipcRenderer.invoke('hands:status'),
     onStatus: (cb: (s: HandsStatus) => void) => on('hands:status', cb),
+    // The shortcut was pressed before training.
+    onTrain: (cb: () => void) => on('hands:train', cb),
     // Sends hand points here while on. 'train' also keeps the hands from controlling anything.
     watch: (how: HandsWatch): Promise<void> => ipcRenderer.invoke('hands:watch', how),
     onFrame: (cb: (f: HandsFrame) => void) => on('hands:frame', cb),
@@ -129,7 +131,7 @@ const api = {
     toggleSilent: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSilent'),
     toggleSigning: (): Promise<void> => ipcRenderer.invoke('dictation:toggleSigning'),
     // Records the next keys pressed, anywhere: returns an id, or null when only the window can record.
-    captureKeys: (kind: 'shortcut' | 'holdKey' | 'keys'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
+    captureKeys: (kind: 'shortcut' | 'holdKey' | 'keys' | 'chord'): Promise<number | null> => ipcRenderer.invoke('hotkeys:capture', kind),
     stopCapture: (id: number): Promise<void> => ipcRenderer.invoke('hotkeys:stopCapture', id),
     onCaptured: (
       cb: (e: { id: number; held?: string[]; done?: string; refused?: 'needModifier'; cancelled?: true }) => void
@@ -176,6 +178,7 @@ const api = {
     requestAccessibility: (): Promise<boolean> => ipcRenderer.invoke('app:requestAccessibility'),
     silentShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:silentShortcutOk'),
     signingShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:signingShortcutOk'),
+    handsShortcutOk: (): Promise<boolean> => ipcRenderer.invoke('app:handsShortcutOk'),
     buildInfo: (): Promise<{ version: string; official: boolean }> => ipcRenderer.invoke('app:buildInfo'),
     shareInfo: (): Promise<{ official: boolean; installId: string | null }> => ipcRenderer.invoke('share:info'),
     learnStats: (): Promise<{ clips: number; corrected: number }> => ipcRenderer.invoke('learn:stats'),

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { HOLD_KEY_CHOICES, holdKeyLabel, hookKeyName } from '@shared/keys'
+import { modifierChord } from '@shared/chord'
 import { useT } from '../i18n'
+import type { StringKey } from '../i18n/en'
 import { shortcutLabel } from '../state'
 
 const mac = () => window.akouo.app.platform === 'darwin'
@@ -10,7 +12,7 @@ const mac = () => window.akouo.app.platform === 'darwin'
 // - this window (works even when the system hasn't let the watcher see keys yet).
 // Only one box records at a time: starting another one stops this one.
 type CaptureEv = { id: number; held?: string[]; done?: string; refused?: 'needModifier'; cancelled?: true }
-function useSystemCapture(kind: 'shortcut' | 'holdKey' | 'keys', handlers: { onHeld?: (m: string[]) => void; onDone: (v: string) => void; onRefused?: () => void; onEnd: () => void }) {
+function useSystemCapture(kind: 'shortcut' | 'holdKey' | 'keys' | 'chord', handlers: { onHeld?: (m: string[]) => void; onDone: (v: string) => void; onRefused?: () => void; onEnd: () => void }) {
   const id = useRef<number | null>(null)
   const h = useRef(handlers)
   h.current = handlers
@@ -156,9 +158,14 @@ function normalizeKey(code: string, key: string): string | null {
   return map[code] ?? (key.length === 1 ? key.toUpperCase() : null)
 }
 
+/** Why a shortcut isn't working. Modifier keys alone need the keyboard watcher, and on a Mac its permission. */
+export const shortcutProblem = (accel: string): StringKey =>
+  !modifierChord(accel) ? 'set.shortcutFailed' : mac() ? 'set.shortcutNeedsAccess' : 'set.shortcutNoChord'
+
 // `onChange` answers true if the shortcut works, or else false or the reason to show.
 // `any` takes any keys at all: single ones, Escape and modifiers alone too.
-export function ShortcutInput({ value, any = false, onChange }: { value: string; any?: boolean; onChange: (accel: string) => Promise<boolean | string> }) {
+// `chord` also takes two or more modifier keys alone.
+export function ShortcutInput({ value, any = false, chord = false, onChange }: { value: string; any?: boolean; chord?: boolean; onChange: (accel: string) => Promise<boolean | string> }) {
   const t = useT()
   const [listening, setListeningRaw] = useState(false)
   const [viaWindow, setViaWindow] = useState(false)
@@ -170,9 +177,9 @@ export function ShortcutInput({ value, any = false, onChange }: { value: string;
 
   const save = async (accel: string) => {
     const ok = await onChange(accel)
-    setHint(ok === true ? '' : ok || t('set.shortcutFailed'))
+    setHint(ok === true ? '' : ok || t(shortcutProblem(accel)))
   }
-  const sys = useSystemCapture(any ? 'keys' : 'shortcut', {
+  const sys = useSystemCapture(any ? 'keys' : chord ? 'chord' : 'shortcut', {
     onHeld: (mods) => setHeld(shortcutLabel(mods.join('+'), platform)),
     onRefused: refusedHint,
     onDone: (accel) => void save(accel),
@@ -217,9 +224,11 @@ export function ShortcutInput({ value, any = false, onChange }: { value: string;
     const up = async (e: KeyboardEvent) => {
       const mods = accelFrom(e, isMac).mods // those still down
       const released = { Meta: 'Command', Control: 'Control', Alt: 'Alt', Shift: 'Shift' }[e.key]
-      if (!any || !released) return
+      if (!(any || chord) || !released) return
+      const together = ['Command', 'Control', 'Alt', 'Shift'].filter((m) => m === released || mods.includes(m))
+      if (chord && together.length < 2) return
       await setListening(false)
-      await save(['Command', 'Control', 'Alt', 'Shift'].filter((m) => m === released || mods.includes(m)).join('+'))
+      await save(together.map((m) => (chord && !isMac && m === 'Command' ? 'Super' : m)).join('+'))
     }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)

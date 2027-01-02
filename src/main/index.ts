@@ -20,7 +20,7 @@ import { dropQueue, shareInfo, startSharing } from './share'
 import { learnFromEdit, openSamples, practiceStats, sampleStats, savePractice } from './learn'
 import type { ExportFormat } from '@shared/summary'
 import { exportSigns, importSigns, saveSignsFromApp, saveTraceFromApp, signsForApp } from './signs'
-import { applyHotkeys, silentShortcutOk, signingShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
+import { applyHotkeys, silentShortcutOk, signingShortcutOk, handsShortcutOk, startCapture, stopCapture, type CaptureKind, hotkeyStatus, onHotkeyStatus, pushToTalkAvailable, shutdownHotkeys } from './hotkeys'
 import { cancelDownload, deleteModel, downloadModel, listModels, migrateModelFiles } from './models'
 import { resourcesBin } from './paths'
 import {
@@ -43,6 +43,7 @@ import { applyUpdateSetting, checkNow, downloadNow, restartToUpdate, startUpdate
 import { systemOnline } from './online'
 import { say } from './say'
 import { HandMouse, desktopKeysOn } from './hands'
+import { pressHandsShortcut } from '@shared/hands/shortcut'
 import type { HandsView, HandsWatch } from '@shared/hands/messages'
 
 // Lets the floating pill find your face, so silent dictation records a close-up of your mouth.
@@ -248,8 +249,41 @@ function registerHotkeys(settings: Settings) {
     // During silent dictation, a quick tap of the hold key stops it.
     onHoldTap: () => dictation.isSilent && dictation.stop(),
     onSilent: () => dictation.toggleSilent(),
-    onSigning: () => dictation.toggleSigning()
+    onSigning: () => dictation.toggleSigning(),
+    // Only where there is a hand mouse: the same check its Settings section makes.
+    onHands: hands.status().available ? toggleHands : undefined
   })
+}
+
+// The hand mouse shortcut: the same change the switch in Settings makes.
+function toggleHands() {
+  const press = pressHandsShortcut(getSettings().hands, hands.status())
+  if (press === 'train') return showThen((web) => web.send('hands:train'))
+  if (press !== 'nothing') changeSettings(press)
+}
+
+// Every settings change goes through here, from the window or a shortcut.
+function changeSettings(patch: Partial<Settings>) {
+  const wasSharing = getSettings().silent.share
+  let next = updateSettings(patch)
+  // Sharing counts only clips made from the moment it's switched on.
+  if (next.silent.share && (!wasSharing || !next.silent.shareSince)) next = updateSettings({ silent: { ...next.silent, shareSince: Date.now() } })
+  if (wasSharing && !next.silent.share) dropQueue()
+  const hotkeys = registerHotkeys(next)
+  // Keys, server addresses and Auto's own settings all live here. Turning AI cleanup on needs the read too.
+  if ('ai' in patch) forgetFailures()
+  if ('ai' in patch || patch.cleanupMode === 'ai') void refreshAvailable(next)
+  if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
+  if ('autoUpdate' in patch) applyUpdateSetting(next)
+  // The tray's update line is written in the app's language.
+  if ('uiLanguage' in patch) updateTray()
+  if ('hands' in patch) hands.apply(next.hands)
+  if ('mcp' in patch) {
+    if (next.mcp.enabled) restartMcp()
+    else stopMcp()
+  }
+  broadcast('settings:changed', next)
+  return { settings: next, hotkeys }
 }
 
 // Keeps one practice clip. With `score`, the current silent dictation model reads it first, so you
@@ -332,37 +366,22 @@ function restartFromTray() {
   const answer = restartToUpdate()
   if (answer.ok) return
   // Open akouo and say why there, in the notice at the top of the window.
+  showThen((web) => web.send('updates:refused', answer.reason))
+}
+
+// Opens akouo's window and tells it something, once it has loaded.
+function showThen(tell: (web: Electron.WebContents) => void) {
   showMain()
-  const tell = () => mainWindow?.webContents.send('updates:refused', answer.reason)
-  if (mainWindow?.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', tell)
-  else tell()
+  const web = mainWindow?.webContents
+  if (!web) return
+  if (web.isLoading()) web.once('did-finish-load', () => tell(web))
+  else tell(web)
 }
 
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('settings:get', () => getSettings())
-  ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
-    const wasSharing = getSettings().silent.share
-    let next = updateSettings(patch)
-    // Sharing counts only clips made from the moment it's switched on.
-    if (next.silent.share && (!wasSharing || !next.silent.shareSince)) next = updateSettings({ silent: { ...next.silent, shareSince: Date.now() } })
-    if (wasSharing && !next.silent.share) dropQueue()
-    const hotkeys = registerHotkeys(next)
-    // Keys, server addresses and Auto's own settings all live here. Turning AI cleanup on needs the read too.
-    if ('ai' in patch) forgetFailures()
-    if ('ai' in patch || patch.cleanupMode === 'ai') void refreshAvailable(next)
-    if ('launchAtLogin' in patch) app.setLoginItemSettings({ openAtLogin: next.launchAtLogin })
-    if ('autoUpdate' in patch) applyUpdateSetting(next)
-    // The tray's update line is written in the app's language.
-    if ('uiLanguage' in patch) updateTray()
-    if ('hands' in patch) hands.apply(next.hands)
-    if ('mcp' in patch) {
-      if (next.mcp.enabled) restartMcp()
-      else stopMcp()
-    }
-    broadcast('settings:changed', next)
-    return { settings: next, hotkeys }
-  })
+  ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => changeSettings(patch))
   ipcMain.handle('secret:set', (_e, name: KeyName, value: string) => {
     setSecret(name, value)
     forgetFailures()
@@ -471,6 +490,7 @@ function registerIpc() {
   )
   ipcMain.handle('app:silentShortcutOk', () => silentShortcutOk())
   ipcMain.handle('app:signingShortcutOk', () => signingShortcutOk())
+  ipcMain.handle('app:handsShortcutOk', () => handsShortcutOk())
   ipcMain.handle('app:buildInfo', () => ({ version: app.getVersion(), official: OFFICIAL }))
   // Updates
   ipcMain.handle('updates:state', () => updateStatus())

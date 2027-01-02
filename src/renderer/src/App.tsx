@@ -8,6 +8,7 @@ import { Dictionary } from './pages/Dictionary'
 import { Models } from './pages/Models'
 import { Connections } from './pages/Connections'
 import { SettingsPage, openSettingsAt } from './pages/Settings'
+import { askTraining } from './components/HandMouse'
 import { TERMS_VERSION, TRAINING_URL } from '@shared/terms'
 import { Icon } from './components/Icon'
 import { AkouoMark } from './components/AkouoMark'
@@ -25,6 +26,19 @@ const NAV: { id: Page; icon: Parameters<typeof Icon>[0]['name'] }[] = [
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [page, setPage] = useState<Page>('home')
+  const [trainAsks, setTrainAsks] = useState(0)
+
+  // The hand mouse shortcut, pressed before training: open training, as its switch does.
+  useEffect(
+    () =>
+      window.akouo.hands.onTrain(() => {
+        askTraining()
+        openSettingsAt('hands')
+        setPage('settings')
+        setTrainAsks((n) => n + 1)
+      }),
+    []
+  )
 
   useEffect(() => {
     document.documentElement.classList.add(`platform-${window.akouo.app.platform}`)
@@ -80,7 +94,7 @@ export function App() {
             {page === 'dictionary' && <Dictionary />}
             {page === 'models' && <Models />}
             {page === 'connections' && <Connections />}
-            {page === 'settings' && <SettingsPage />}
+            {page === 'settings' && <SettingsPage key={trainAsks} />}
           </main>
         </div>
       </AppContext.Provider>

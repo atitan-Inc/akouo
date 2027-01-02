@@ -289,14 +289,16 @@ describe('the signing shortcut', () => {
     onPushCancel: () => {},
     onHoldTap: () => {},
     onSilent: () => pressed.push('silent'),
-    onSigning: () => pressed.push('signing')
+    onSigning: () => pressed.push('signing'),
+    onHands: () => pressed.push('hands')
   }
   const settings = (hotkey: string, enabled = true): Settings => ({
     ...DEFAULT_SETTINGS,
     recordingMode: 'toggle',
     toggleHotkey: 'Control+Shift+D',
     silent: { ...DEFAULT_SETTINGS.silent, hotkey: 'Control+Shift+L' },
-    signing: { enabled, hotkey }
+    signing: { enabled, hotkey },
+    hands: { ...DEFAULT_SETTINGS.hands, hotkey: '' }
   })
   const press = () => {
     pressed.length = 0

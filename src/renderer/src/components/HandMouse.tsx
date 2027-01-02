@@ -6,8 +6,8 @@ import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { Group, Section } from '../pages/Settings'
 import { shortcutLabel, useApp } from '../state'
-import { usedForDictation } from '@shared/signs/library'
-import { ShortcutInput } from './KeyInputs'
+import { sameShortcut, shortcutTaken, usedForDictation } from '@shared/signs/library'
+import { ShortcutInput, shortcutProblem } from './KeyInputs'
 import { GestureHand, effectOf, labelOf } from './GestureHand'
 import { HandTraining } from './HandTraining'
 import { Notice, Row, Select, Toggle } from './ui'
@@ -51,13 +51,55 @@ function CameraRow({ h, set }: { h: HandsSettings; set: (patch: Partial<HandsSet
   )
 }
 
+// Set when the shortcut is pressed before training, so the page opens on it as the switch would.
+let trainAsked = false
+export function askTraining() {
+  trainAsked = true
+}
+
+function ShortcutRow() {
+  const t = useT()
+  const { settings: s, update } = useApp()
+  const { hotkey } = s.hands
+  const [ok, setOk] = useState(true)
+  const clash = (key: string) => shortcutTaken('hands', key, s)
+  useEffect(() => {
+    const check = () => void window.akouo.app.handsShortcutOk().then(setOk)
+    check()
+    return window.akouo.engine.onHotkeys(check)
+  }, [hotkey, s.signing.hotkey, s.toggleHotkey, s.silent.hotkey])
+  const save = async (next: string) => {
+    if (clash(next)) return t('sign.shortcutClash')
+    await update({ hands: { ...s.hands, hotkey: next } })
+    const works = await window.akouo.app.handsShortcutOk()
+    setOk(works)
+    return works
+  }
+  return (
+    <>
+      <Row label={t('sign.shortcut')} hint={t('hands.shortcutHint')}>
+        <ShortcutInput chord value={hotkey} onChange={save} />
+        {hotkey && (
+          <button className="link" onClick={() => void save('')}>
+            {t('hands.shortcutRemove')}
+          </button>
+        )}
+      </Row>
+      {!ok && <Notice kind="warn">{t(clash(hotkey) ? 'sign.shortcutClash' : shortcutProblem(hotkey))}</Notice>}
+    </>
+  )
+}
+
 export function HandMouseSection() {
   const t = useT()
   const { settings: s, update } = useApp()
   const h = s.hands
   const { platform } = window.akouo.app
   const [status, setStatus] = useState<HandsStatus | null>(null)
-  const [training, setTraining] = useState(false)
+  const [training, setTraining] = useState(trainAsked)
+  useEffect(() => {
+    trainAsked = false
+  }, [])
   const [editing, setEditing] = useState('')
   const [frame, setFrame] = useState<HandsFrame | null>(null)
   const set = (patch: Partial<HandsSettings>) => update({ hands: { ...h, ...patch } })
@@ -108,6 +150,7 @@ export function HandMouseSection() {
         <Row label={t('hands.enable')} hint={status?.trained ? undefined : t('hands.needsTraining')}>
           <Toggle checked={h.enabled && !!status?.trained} onChange={turn} />
         </Row>
+        <ShortcutRow />
         {h.enabled && status && !status.accessibility && (
           <Notice kind="warn">
             {t('hands.accessibility')}{' '}
@@ -259,7 +302,7 @@ function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Bin
           />
         </label>
       )}
-      {keys && (usedForDictation(keys, s) || keys === s.signing.hotkey) && <Notice kind="warn">{t('hands.ownShortcut')}</Notice>}
+      {keys && (usedForDictation(keys, s) || sameShortcut(keys, s.signing.hotkey) || sameShortcut(keys, s.hands.hotkey)) && <Notice kind="warn">{t('hands.ownShortcut')}</Notice>}
       {desktopKeys && !desktops && <Notice kind="warn">{t('hands.desktopsOff')}</Notice>}
       {pinch && action.kind !== 'none' && (
         <label>
