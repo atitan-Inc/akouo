@@ -15,8 +15,11 @@ final class TargetFinder {
     private static let windowControls: Set<String> = [
         "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton",
     ]
-    private static let probes: [CGVector] = [14.0, 30.0].flatMap { r in
-        (0..<8).map { CGVector(dx: r * cos(Double($0) * .pi / 4), dy: r * sin(Double($0) * .pi / 4)) }
+    private static let probes: [CGVector] = [14.0, 30.0].flatMap { (r: Double) -> [CGVector] in
+        (0..<8).map { (i: Int) -> CGVector in
+            let angle = Double(i) * Double.pi / 4
+            return CGVector(dx: r * cos(angle), dy: r * sin(angle))
+        }
     }
 
     init() { AXUIElementSetMessagingTimeout(system, 0.1) }  // a hung app must not stall us

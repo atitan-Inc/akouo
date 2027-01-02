@@ -57,6 +57,11 @@ jobs:
       - name: Bundle the Apple Intelligence and fn key helpers
         run: bash scripts/setup-apple.sh
         continue-on-error: true # the Apple Intelligence helper needs a runner with Xcode 26
+      - name: Check the fn key and hand mouse helpers are there
+        run: |
+          for f in akouo-keys akouo-hands; do
+            if [ ! -x "bin/$f" ]; then echo "::error::bin/$f was not built. See the step above."; exit 1; fi
+          done
       - run: npm test
       # See docs/signing-the-mac-app.md. All five secrets: sign and notarize. None: sign for this
       # Mac only. Anything in between is a mistake, so stop and say what is missing.
