@@ -2,7 +2,7 @@
   "name": "akouo",
   "productName": "akouo",
   "version": "0.3.0",
-  "description": "Use your computer with your voice, lips and hands: dictation in 99 languages, silent dictation, typing by signing, and a hand-controlled mouse on the Mac.",
+  "description": "Use your computer with your voice, lips and hands: dictation in 99 languages, silent dictation, typing by signing, and a mouse you control with your hands.",
   "main": "out/main/index.js",
   "author": "aTitan, Inc.",
   "license": "MIT",
