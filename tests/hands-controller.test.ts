@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Controller, type HandEvent, type Output } from '../src/shared/hands/controller'
-import { preset, type GestureMap, type Preset, type Side } from '../src/shared/hands/map'
+import { desktopKeys, preset, type GestureMap, type Preset, type Side } from '../src/shared/hands/map'
 import type { Shape } from '../src/shared/hands/shapes'
 import type { HandFrame } from '../src/shared/signs/types'
 import { makeHand } from './hands-helpers'
@@ -161,10 +161,10 @@ describe('desktops', () => {
     const r = new Rig()
     const slide = (x: number) => r.play(250, { right: { shape: 'pinky', to: [x, 0] } }).events
     r.play(700, { right: { shape: 'pinky' } })
-    expect(slide(-0.25)).toEqual([{ keys: 'Control+Right' }])
+    expect(slide(-0.25)).toEqual([{ keys: desktopKeys().pinkyLeft }])
     expect(slide(0.25)).toEqual([])
     expect(r.play(700, { right: { shape: 'pinky' } }).events).toEqual([])
-    expect(slide(0.25)).toEqual([{ keys: 'Control+Left' }])
+    expect(slide(0.25)).toEqual([{ keys: desktopKeys().pinkyRight }])
   })
   it('ignores a slow drift', () => {
     const r = new Rig()

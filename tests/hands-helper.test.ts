@@ -1,13 +1,13 @@
-// Runs the real Mac helper without letting it touch anything: it prints what it would do.
-// Build it with `npm run setup:apple`; without it these are skipped.
+// Runs the real helper without letting it touch anything: it prints what it would do. The Mac's and
+// Windows' must do the same. Build it with `npm run setup:apple` or `setup:windows`; without it these are skipped.
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-const BIN = join(__dirname, '../bin/akouo-hands')
+const BIN = join(__dirname, '../bin', process.platform === 'win32' ? 'akouo-hands.exe' : 'akouo-hands')
 
-describe.skipIf(process.platform !== 'darwin' || !existsSync(BIN))('the Mac hand mouse helper', () => {
+describe.skipIf(!existsSync(BIN))('the hand mouse helper', () => {
   let helper: ChildProcessWithoutNullStreams
   let lines: Record<string, unknown>[] = []
   const start = () => {

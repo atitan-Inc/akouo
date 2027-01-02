@@ -1,6 +1,6 @@
 // The animated hand that shows a gesture. Its drawing is shared with the website.
 import { useEffect, useRef } from 'react'
-import type { Action, Binding } from '@shared/hands/map'
+import { desktopKeys, type Action, type Binding } from '@shared/hands/map'
 import { play, type Effect, type HandOptions } from '../../../../site/assets/hand.js'
 
 export function GestureHand({ className = '', ...options }: HandOptions & { className?: string }) {
@@ -13,7 +13,7 @@ export function GestureHand({ className = '', ...options }: HandOptions & { clas
 export function effectOf({ gesture, action }: Pick<Binding, 'gesture' | 'action'>): Effect {
   if (action.kind === 'button') return action.button
   // Only where the desktop moves the way the hand does.
-  if (action.kind === 'keys' && ((gesture === 'pinkyLeft' && action.keys === 'Control+Right') || (gesture === 'pinkyRight' && action.keys === 'Control+Left'))) return 'desktop'
+  if (action.kind === 'keys' && (gesture === 'pinkyLeft' || gesture === 'pinkyRight') && action.keys === desktopKeys()[gesture]) return 'desktop'
   return action.kind
 }
 

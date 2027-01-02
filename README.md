@@ -6,14 +6,14 @@
 [![License: MIT](https://img.shields.io/github/license/atitan-Inc/akouo)](LICENSE)
 ![Mac, Windows and Linux](https://img.shields.io/badge/platform-Mac%20%7C%20Windows%20%7C%20Linux-1b1b1b)
 
-**Speak, point, work.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
+**Speak, point, work.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On Mac and Windows, your hands can be the mouse too.
 
 akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation sends a short clip to OpenAI, and AI cleanup or cloud speech-to-text, if you turn them on, use the service you pick. The downloadable app also shares silent dictation clips with aTitan unless you turn that off: see [Privacy and training data](#privacy-and-training-data).
 
 - **Dictate anywhere.** Hold **fn, control, option or cmd** (or any key you pick) to talk, or press **Ctrl/⌘ + Shift + Space** to start and stop hands-free. **Esc** cancels.
 - **Dictate silently.** Mouth the words without a sound and akouo reads your lips with the camera, using OpenAI and your own API key.
 - **Type by signing.** Teach akouo your own signs for words and phrases, and fingerspell the rest. Camera pictures and hand movements never leave this computer. The text is handled like any other dictation. It is not sign language translation.
-- **Use your hands as the mouse (Mac).** Point to move, pinch to click, tilt your thumb to scroll. Other gestures start dictation, switch desktops, move windows, open apps or press any keys, and you can change what each one does. Teach it your hands in about two minutes. Camera pictures never leave this computer.
+- **Use your hands as the mouse (Mac and Windows).** Point to move, pinch to click, tilt your thumb to scroll. Other gestures start dictation, switch desktops, move windows, open apps or press any keys, and you can change what each one does. Teach it your hands in about two minutes. Camera pictures never leave this computer.
 - **99 languages supported.** Works best in widely spoken languages; larger speech models do better in the rest. Auto-detects what you're speaking, or pin a language. Optionally translate into English (offline) or into any language (with AI cleanup).
 - **Clean text, not raw transcripts.** Fillers ("um", "euh", "えーと"…) are removed, spacing and capitals fixed. Say "new line" or "new paragraph". Turn on AI cleanup to fix grammar, drop false starts and format lists.
 - **Your choice of AI.** Apple Intelligence on your Mac, open-source models on your own computer (Qwen, Llama, Gemma, Mistral, DeepSeek via Ollama or LM Studio), or Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Groq and OpenRouter with your own API key. Keys are stored in your system keychain.
@@ -67,7 +67,7 @@ npm run dev
 
 `npm install` also fetches the hand tracker's model, which signing uses. If that download failed, run `npm run setup:hands` to fetch it again.
 
-Then set up the akouo speech engine (one time). On a Mac the easiest way is `npm run app:mac` (below), which builds the engine into the app. On Windows or Linux run `npm run setup:engine` (needs `git`, `cmake` and a C++ compiler).
+Then set up the akouo speech engine (one time). On a Mac the easiest way is `npm run app:mac` (below), which builds the engine into the app. On Windows or Linux run `npm run setup:engine` (needs `git`, `cmake` and a C++ compiler). For hand mouse on Windows, also run `npm run setup:windows`, which needs nothing else.
 
 Open **Models** and download a model. **Base** (142 MB) is fast and a good first try; **Large v3 Turbo (compressed)** (574 MB) is the most accurate multilingual choice for everyday use.
 

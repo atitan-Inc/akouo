@@ -35,6 +35,13 @@ export interface Binding {
   holdMs?: number // how long the gesture must be held first
 }
 export type GestureMap = Binding[]
+// Where this runs: the app's own process has no navigator it can trust, and its windows have no process.
+const WINDOWS = globalThis.process?.platform === 'win32' || /^Win/.test(globalThis.navigator?.platform ?? '')
+/** The keys that switch desktop. The screen follows the hand, as in a trackpad swipe. */
+export const desktopKeys = (windows = WINDOWS) => {
+  const keys = windows ? 'Super+Control' : 'Control'
+  return { pinkyLeft: `${keys}+Right`, pinkyRight: `${keys}+Left` }
+}
 export type Preset = 'oneHand' | 'twoHands'
 
 /** The hand mouse part of the settings. */
@@ -63,9 +70,8 @@ export function preset(name: Preset, steering: Side): GestureMap {
     { hand: clicking, gesture: 'palm', action: { kind: 'dictate' } },
     ...hands.flatMap((hand): GestureMap => [
       { hand, gesture: 'thumbUp', action: { kind: 'keys', keys: 'Return' } },
-      // The screen follows the hand, as in a trackpad swipe.
-      { hand, gesture: 'pinkyLeft', action: { kind: 'keys', keys: 'Control+Right' } },
-      { hand, gesture: 'pinkyRight', action: { kind: 'keys', keys: 'Control+Left' } }
+      { hand, gesture: 'pinkyLeft', action: { kind: 'keys', keys: desktopKeys().pinkyLeft } },
+      { hand, gesture: 'pinkyRight', action: { kind: 'keys', keys: desktopKeys().pinkyRight } }
     ]),
     { hand: 'both', gesture: 'bothPinch', action: { kind: 'window' } }
   ]

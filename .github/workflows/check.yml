@@ -1,4 +1,4 @@
-# Checks every pull request to main: types, tests, and that the Mac helpers compile.
+# Checks every pull request to main: types, tests, and that the Mac and Windows helpers work.
 # It is given no secrets, so it is safe for pull requests from outside. Installers: build.yml.
 name: Checks
 
@@ -29,3 +29,19 @@ jobs:
       - name: Build the Mac helpers
         run: bash scripts/setup-apple.sh
       - run: npm test
+
+  # The Windows helper: the same tests as the Mac's, then really using the mouse and keyboard.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run setup:windows
+      - run: npx vitest run hands
+      - name: Move, click, type and resize for real
+        shell: bash
+        run: bin/akouo-hands.exe --live-test

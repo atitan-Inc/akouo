@@ -21,6 +21,7 @@
     "dist:win": "node -e \"require('fs').mkdirSync('bin',{recursive:true})\" && node scripts/setup-hands.mjs --strict && electron-vite build && electron-builder --win",
     "dist:linux": "node -e \"require('fs').mkdirSync('bin',{recursive:true})\" && node scripts/setup-hands.mjs --strict && electron-vite build && electron-builder --linux",
     "setup:apple": "bash scripts/setup-apple.sh",
+    "setup:windows": "node scripts/setup-windows.mjs",
     "app:mac": "bash scripts/install-mac.sh"
   },
   "dependencies": {

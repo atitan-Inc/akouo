@@ -1,4 +1,5 @@
-// Hand mouse: runs the Mac helper, turns the hand points it sends into commands, and sends those back.
+// Hand mouse: turns hand points into commands for the helper, which moves the cursor and presses things.
+// On a Mac the helper also finds the hands. On Windows a hidden window does (src/renderer/src/hands/tracker.ts).
 // Hand points stay on this computer, and only the user's own training is saved.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -22,6 +23,8 @@ export interface HandsHooks {
   helper: () => string | null // where the helper is, or null if there is none
   file: () => string // where training is kept
   prepareCamera: () => Promise<boolean>
+  /** Finds hands where the helper does not. Gets the camera's name ('' is the default), or null to stop. */
+  track?: (camera: string | null) => void
   onStatus: (s: HandsStatus) => void
   onFrame: (f: HandsFrame) => void
   /** Does it, and says whether akouo is now recording speech. */
@@ -34,7 +37,7 @@ export interface HandsHooks {
 export const desktopShortcuts = (defaults: string) => ![79, 81].some((id) => new RegExp(`\\b${id} =\\s*\\{\\s*enabled = 0`).test(defaults))
 
 export const desktopKeysOn = () =>
-  new Promise<boolean>((done) => execFile('/usr/bin/defaults', ['read', 'com.apple.symbolichotkeys', 'AppleSymbolicHotKeys'], (_e, out) => done(desktopShortcuts(out ?? ''))))
+  process.platform !== 'darwin' ? Promise.resolve(true) : new Promise<boolean>((done) => execFile('/usr/bin/defaults', ['read', 'com.apple.symbolichotkeys', 'AppleSymbolicHotKeys'], (_e, out) => done(desktopShortcuts(out ?? ''))))
 
 export class HandMouse {
   private settings: HandsSettings | null = null
@@ -117,6 +120,7 @@ export class HandMouse {
     this.retry = null
     const { child } = this
     this.child = null
+    if (this.cameraOn) this.hooks.track?.(null)
     this.cameraOn = false
     child?.stdin?.end() // it lets go of everything, then quits
     this.hide()
@@ -188,14 +192,16 @@ export class HandMouse {
   private setCamera(on: boolean): void {
     if (on === this.cameraOn) return
     this.cameraOn = on
-    this.write(on ? { camera: true, cameraName: this.settings?.cameraName ?? '' } : { camera: false })
+    const cameraName = this.settings?.cameraName ?? ''
+    this.write(on ? { camera: true, cameraName } : { camera: false })
+    this.hooks.track?.(on ? cameraName : null)
     if (!on) this.hide()
   }
 
   private start(): boolean {
     const bin = this.hooks.helper()
     if (!bin) return false
-    const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
     this.child = child
     let rest = ''
     child.stdout.on('data', (d: Buffer) => {
@@ -215,6 +221,7 @@ export class HandMouse {
       if (this.child !== child) return // stopped on purpose
       console.warn('[hands] the helper stopped:', why)
       this.child = null
+      if (this.cameraOn) this.hooks.track?.(null)
       this.cameraOn = false
       this.error = 'helper'
       this.controller?.stop()
@@ -232,7 +239,8 @@ export class HandMouse {
     if (this.child?.stdin?.writable) this.child.stdin.write(`${JSON.stringify(command)}\n`)
   }
 
-  private hear(m: Record<string, unknown>): void {
+  /** One message from the helper, or from whatever finds the hands. */
+  hear(m: Record<string, unknown>): void {
     if (m.ready) {
       this.accessibility = !!(m.ready as { accessibility: boolean }).accessibility
       this.tell()

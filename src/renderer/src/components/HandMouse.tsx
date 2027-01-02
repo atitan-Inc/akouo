@@ -55,6 +55,7 @@ export function HandMouseSection() {
   const t = useT()
   const { settings: s, update } = useApp()
   const h = s.hands
+  const { platform } = window.akouo.app
   const [status, setStatus] = useState<HandsStatus | null>(null)
   const [training, setTraining] = useState(false)
   const [editing, setEditing] = useState('')
@@ -95,7 +96,7 @@ export function HandMouseSection() {
   if (status && !status.available) {
     return (
       <Section title={t('hands.title')} subtitle={t('hands.subtitle')}>
-        <Notice>{t(window.akouo.app.platform === 'darwin' ? 'hands.noHelper' : 'hands.macOnly')}</Notice>
+        <Notice>{platform === 'linux' ? t('hands.notHere') : t('hands.noHelper', { command: platform === 'win32' ? 'setup:windows' : 'setup:apple' })}</Notice>
       </Section>
     )
   }
@@ -113,7 +114,7 @@ export function HandMouseSection() {
             <button className="link" onClick={() => void window.akouo.app.requestAccessibility()}>{t('hands.allow')}</button>
           </Notice>
         )}
-        {status?.error && <Notice kind="error">{t(status.error === 'camera' ? 'hands.cameraError' : 'hands.helperError')}</Notice>}
+        {status?.error && <Notice kind="error">{t(status.error !== 'camera' ? 'hands.helperError' : platform === 'win32' ? 'hands.cameraErrorWindows' : 'hands.cameraError')}</Notice>}
         <Row label={t('hands.training')} hint={t(status?.trained ? 'hands.trained' : 'hands.trainHint')}>
           <button className="btn ghost small" onClick={() => setTraining(true)}>{t(status?.trained ? 'hands.trainAgain' : 'hands.train')}</button>
         </Row>

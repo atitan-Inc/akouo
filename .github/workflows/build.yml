@@ -182,6 +182,8 @@ jobs:
       - name: Bundle the speech engine
         shell: bash
         run: bash scripts/setup-engine.sh
+      - name: Build the hand mouse helper
+        run: npm run setup:windows
       - name: Build installer
         run: npm run dist:win -- --publish never
       # The app updates itself from latest.yml and the installer. See the same check for the Mac.
