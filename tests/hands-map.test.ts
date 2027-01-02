@@ -45,7 +45,7 @@ describe('changing gestures', () => {
 
   it('offers only what a gesture can do', () => {
     for (const g of GESTURES) expect(choices(g).some((a) => 'hold' in a || a.kind === 'button')).toBe(canHold(g))
-    expect(GESTURES.filter((g) => choices(g).some((a) => a.kind === 'move'))).toEqual(['point'])
+    expect(GESTURES.filter((g) => choices(g).some((a) => a.kind === 'move'))).toEqual(['point', 'palm'])
     expect(holdFor({ hand: 'left', gesture: 'palm', action: { kind: 'dictate' } })).toBe(500)
     expect(holdFor({ hand: 'left', gesture: 'palm', action: { kind: 'dictate' }, holdMs: 900 })).toBe(900)
   })

@@ -236,6 +236,10 @@ export class Controller {
     } else if (release) out.events.push(release)
   }
 
+  private moves(hand: Hand, gesture: 'point' | 'palm'): boolean {
+    return this.bound(hand, gesture)?.action.kind === 'move'
+  }
+
   private dictates(side: Side): boolean {
     return this.map.some((b) => b.hand === side && b.action.kind === 'dictate')
   }
@@ -296,14 +300,14 @@ export class Controller {
     if (!steady) return
     switch (hand.shape) {
       case 'point':
-        if (this.bound(hand, 'point')?.action.kind !== 'move') break
+        if (!this.moves(hand, 'point')) break
         out.pointing = true
         this.steer(hand, this.reader.openness(seen), out)
         break
       case 'pinchIndex':
       case 'pinchMiddle':
         // One hand doing both: a held pinch drags.
-        if (!hand.release || this.bound(hand, 'point')?.action.kind !== 'move') break
+        if (!hand.release || !(this.moves(hand, 'point') || this.moves(hand, 'palm'))) break
         if (Math.hypot(...offset(hand)) > DRAG_START) hand.dragging = true
         if (hand.dragging) this.steer(hand, DRAG_GAP, out)
         break
@@ -317,6 +321,11 @@ export class Controller {
         this.slide(hand, t, out)
         break
       case 'palm':
+        if (this.moves(hand, 'palm')) {
+          out.pointing = true
+          // An open hand has no gap to set the speed with, so how far it has moved does.
+          this.steer(hand, Math.min(1, Math.hypot(...offset(hand)) / FULL_OFFSET), out)
+        }
         if (this.dictating && this.dictates(hand.side)) this.wave(hand, t, out)
     }
   }

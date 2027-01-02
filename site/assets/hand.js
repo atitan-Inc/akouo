@@ -197,12 +197,15 @@ const slide = (way) => (p) => {
 }
 /** Thumb and index out. `swing` is how much the gap between them widens and narrows: 1 is all the way. */
 const pointing = (q, swing) => ({ ...POSES.point, curl: [0.04, 1, 1, 1], thumb: mix3([-0.9, 0.98, 0.16], LEVEL, 0.5 + 0.5 * swing * wave(q, 2)) })
+/** The cursor goes where the hand leans. */
+const steering = (pose) => (p) => {
+  const [on, q] = moving(p)
+  return { pose: blend(POSES.fist, pose(q), on), on, move: [Math.cos(q * Math.PI * 2) * 0.22 * on, Math.cos(q * Math.PI * 4) * 0.16 * on], cursor: [wave(q), wave(q, 2)] }
+}
+const palmSteering = steering(() => POSES.palm)
 const MOVES = {
-  // The cursor goes where the hand leans, and faster with a wider gap, as in the app.
-  point: (p) => {
-    const [on, q] = moving(p)
-    return { pose: blend(POSES.fist, pointing(q, 0.2), on), on, move: [Math.cos(q * Math.PI * 2) * 0.22 * on, Math.cos(q * Math.PI * 4) * 0.16 * on], cursor: [wave(q), wave(q, 2)] }
-  },
+  // Faster with a wider gap, as in the app.
+  point: steering((q) => pointing(q, 0.2)),
   pinchIndex: pinch('pinchIndex', [0.26, 0.42], [0.54, 0.7]),
   pinchMiddle: pinch('pinchMiddle', [0.28, 0.5]),
   twoFingers: (p) => {
@@ -402,7 +405,7 @@ export function draw(canvas, options, p) {
   c.clearRect(0, 0, w, h)
   c.setTransform(scale, 0, 0, scale, (w - W * scale) / 2, (h - H * scale) / 2)
 
-  const m = shape ? taught(shape, turning, p) : MOVES[gesture](p)
+  const m = shape ? taught(shape, turning, p) : gesture === 'palm' && effect === 'move' ? palmSteering(p) : MOVES[gesture](p)
   const hand = (which, x, y, size) => {
     const [dx, dy] = (!icon && m.move) || [0, 0]
     const part = (m.part ?? 0) * (which === 'left' ? -9 : 9)
@@ -442,7 +445,7 @@ export function draw(canvas, options, p) {
 /** Plays on a canvas until the returned function is called. Rests while it is out of sight. */
 export function play(canvas, options) {
   const { gesture, shape, turning, icon } = options
-  const loop = turning ? 5000 : LOOP[shape ?? gesture] ?? 3400
+  const loop = turning ? 5000 : LOOP[options.effect === 'move' ? 'point' : shape ?? gesture] ?? 3400
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const start = performance.now()
   let frame = 0

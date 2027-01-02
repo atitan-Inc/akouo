@@ -372,6 +372,7 @@ export const en = {
   'hands.do.scroll': 'Scroll',
   'hands.do.dictate': 'Dictate',
   'hands.do.window': 'Move and resize window',
+  'hands.palmMoveHint': 'Open your hand, then move it the way you want to go. The farther it is from where you opened it, the faster the cursor goes. Close your hand to stop.',
   'hands.windowHint': 'Move both hands to move the front window. Spread them or bring them together to resize it. Pinch with the hand that doesn’t click first, or with both together.',
   'hands.bothHand': 'Both hands',
   'hands.gesture.bothPinch': 'Touch thumb and index',

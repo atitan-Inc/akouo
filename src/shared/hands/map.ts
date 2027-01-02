@@ -104,7 +104,7 @@ export const canHold = (gesture: Gesture) => gesture !== 'pinkyLeft' && gesture 
 export function choices(gesture: Gesture): Action[] {
   if (gesture === 'bothPinch') return [{ kind: 'window' }, { kind: 'none' }]
   return [
-    ...(gesture === 'point' ? [{ kind: 'move' } as const] : []),
+    ...(gesture === 'point' || gesture === 'palm' ? [{ kind: 'move' } as const] : []),
     ...(gesture === 'twoFingers' || gesture === 'thumbSide' ? [{ kind: 'scroll' } as const] : []),
     ...(canHold(gesture) ? [{ kind: 'button', button: 'left' } as const, { kind: 'button', button: 'right' } as const] : []),
     { kind: 'dictate' },

@@ -173,6 +173,40 @@ describe('desktops', () => {
   })
 })
 
+describe('an open palm that moves the cursor', () => {
+  const map: GestureMap = [{ hand: 'right', gesture: 'palm', action: { kind: 'move' } }, { hand: 'right', gesture: 'pinchIndex', action: { kind: 'button', button: 'left' } }]
+  const speed = (off: number) => {
+    const r = new Rig(map)
+    r.play(600, { right: { shape: 'palm' } })
+    r.play(300, { right: { shape: 'palm', to: [off, 0] } })
+    r.play(500, { right: { shape: 'palm' } })
+    return r.last
+  }
+  it('stays put where it opened, and goes faster the farther the hand moves', () => {
+    expect(speed(0)).toMatchObject({ steer: [0, 0], pointing: true })
+    expect(speed(0.1).steer[0]).toBeGreaterThan(100)
+    expect(speed(0.2).steer[0]).toBeGreaterThan(speed(0.1).steer[0] * 1.5)
+    expect(speed(-0.1).steer[0]).toBeLessThan(-100)
+  })
+  it('stops when the hand closes, and can click and drag', () => {
+    const r = new Rig(map)
+    r.play(600, { right: { shape: 'palm' } })
+    r.play(300, { right: { shape: 'palm', to: [0.1, 0] } })
+    expect(r.play(300, { right: { shape: 'pinchIndex' } }).events).toEqual([LEFT_DOWN])
+    expect(r.play(500, { right: { shape: 'pinchIndex', to: [0.1, 0] } }).steer[0]).toBeGreaterThan(20)
+    expect(r.play(300, { right: { shape: 'palm' } }).events).toEqual([LEFT_UP])
+    r.play(300, { right: { shape: 'fist' } })
+    expect(r.play(300, { right: { shape: 'fist' } }).steer).toEqual([0, 0])
+  })
+  it('can move with the back of the hand and dictate with the palm', () => {
+    const r = new Rig([{ hand: 'right', gesture: 'palm', facing: 'back', action: { kind: 'move' } }, { hand: 'right', gesture: 'palm', facing: 'palm', action: { kind: 'dictate' } }])
+    r.play(600, { right: { shape: 'palm', back: true } })
+    r.play(300, { right: { shape: 'palm', back: true, to: [0.1, 0] } })
+    expect(r.play(300, { right: { shape: 'palm', back: true } }).steer[0]).toBeGreaterThan(20)
+    expect(r.play(1100, { right: { shape: 'palm' } })).toMatchObject({ events: [{ dictate: 'start' }], steer: [0, 0] })
+  })
+})
+
 describe('dictating', () => {
   const START = { dictate: 'start' }
   const started = () => {
