@@ -1,0 +1,20 @@
+# A pull request's title becomes its commit on main, which decides the next version: see AGENTS.md.
+name: Title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! grep -qE '^(feat|fix|perf|revert|docs|test|refactor|build|ci|chore)(\([a-z0-9 -]+\))?!?: .+' <<< "$TITLE"; then
+            echo "::error::Start the title with its type, such as 'feat: Open palm can move the cursor' or 'fix: Clicks bring a window to the front'. See AGENTS.md."
+            exit 1
+          fi

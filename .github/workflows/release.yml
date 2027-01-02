@@ -1,0 +1,29 @@
+# Keeps a "chore: release X.Y.Z" pull request open with the next version and its release notes.
+# Merging it tags that version, drafts the release and starts build.yml, which publishes the
+# release once both installers are ready. How versions are chosen: AGENTS.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write # for the labels it keeps track with
+  pull-requests: write
+  actions: write # to start build.yml: a tag pushed by a workflow does not start others
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+      - name: Build and publish it
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
