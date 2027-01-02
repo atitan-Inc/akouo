@@ -1,6 +1,6 @@
 // Hand mouse: runs the Mac helper, turns the hand points it sends into commands, and sends those back.
 // Hand points stay on this computer, and only the user's own training is saved.
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Controller, type Output } from '@shared/hands/controller'
@@ -22,6 +22,8 @@ export interface HandsHooks {
   prepareCamera: () => Promise<boolean>
   onStatus: (s: HandsStatus) => void
   onFrame: (f: HandsFrame) => void
+  /** Does it, and says whether akouo is now recording speech. */
+  dictate: (what: 'start' | 'finish' | 'cancel') => boolean
   onView: (v: HandsView | null) => void // cursor and target are in screen coordinates
 }
 
@@ -40,6 +42,12 @@ export function cleanSamples(raw: unknown): Samples {
   return samples
 }
 
+/** Whether macOS's own shortcuts for changing desktop (Control and an arrow) are on. They are unless turned off. */
+export const desktopShortcuts = (defaults: string) => ![79, 81].some((id) => new RegExp(`\\b${id} =\\s*\\{\\s*enabled = 0`).test(defaults))
+
+export const desktopKeysOn = () =>
+  new Promise<boolean>((done) => execFile('/usr/bin/defaults', ['read', 'com.apple.symbolichotkeys', 'AppleSymbolicHotKeys'], (_e, out) => done(desktopShortcuts(out ?? ''))))
+
 export class HandMouse {
   private settings: HandsSettings | null = null
   private map: GestureMap = []
@@ -48,6 +56,7 @@ export class HandMouse {
   private child: ChildProcess | null = null
   private watching: HandsWatch = 'off'
   private busy = false // signing or silent dictation has the camera
+  private dictating = false
   private cameraOn = false
   private accessibility = true
   private error: HandsStatus['error'] = ''
@@ -94,6 +103,12 @@ export class HandMouse {
     void this.sync()
   }
 
+  /** Dictation also starts and ends without a gesture. */
+  setDictating(on: boolean): void {
+    this.dictating = on
+    if (this.controller) this.controller.dictating = on
+  }
+
   saveTraining(raw: unknown): boolean {
     const samples = cleanSamples(raw)
     const reader = ShapeReader.from(samples)
@@ -132,15 +147,21 @@ export class HandMouse {
   private rebuild(): void {
     this.letGo()
     if (!this.reader || !this.settings) return
-    this.map = mapFor(this.settings).filter((b) => b.action.kind !== 'dictate')
+    this.map = mapFor(this.settings)
     this.controller = new Controller(this.reader, this.map)
+    this.controller.dictating = this.dictating
     this.controller.speed = this.settings.speed
     this.write({ snap: this.settings.snap })
   }
 
   private letGo(): void {
-    if (this.controller) this.write(this.controller.stop())
+    if (this.controller) this.act(this.controller.stop())
     this.hide()
+  }
+
+  private act(out: Output): void {
+    this.write(out)
+    for (const e of out.events) if ('dictate' in e) this.setDictating(this.hooks.dictate(e.dictate))
   }
 
   private async sync(): Promise<void> {
@@ -231,7 +252,7 @@ export class HandMouse {
     const { controller } = this
     if (this.controlling && controller) {
       const out = controller.update(frame)
-      this.write(out)
+      this.act(out)
       this.draw(frame, out)
     }
     if (this.watching === 'off') return

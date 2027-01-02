@@ -2,16 +2,19 @@
 import type { HandFrame } from '../signs/types'
 
 export type Side = HandFrame['side']
-export type Gesture =
-  | 'point' | 'pinchIndex' | 'pinchMiddle' | 'twoFingers' | 'fist' | 'palm'
-  | 'thumbSide' | 'thumbUp' // the same shape: how it starts decides which
-  | 'pinkyLeft' | 'pinkyRight' // little finger out, then a slide
+export const GESTURES = [
+  'point', 'pinchIndex', 'pinchMiddle', 'twoFingers', 'fist', 'palm',
+  'thumbSide', 'thumbUp', // the same shape: how it starts decides which
+  'pinkyLeft', 'pinkyRight' // little finger out, then a slide
+] as const
+export type Gesture = (typeof GESTURES)[number]
 
 export type Action =
   | { kind: 'move' }
   | { kind: 'button'; button: 'left' | 'right' }
   | { kind: 'scroll' }
-  | { kind: 'dictate' } // the palm starts; that hand's fist finishes and a wave cancels
+  // That hand's fist finishes and waving its palm cancels. With `hold`, letting go finishes.
+  | { kind: 'dictate'; hold?: boolean }
   | { kind: 'keys'; keys: string; hold?: boolean } // an Electron shortcut, such as Command+C
   | { kind: 'none' }
 
@@ -59,5 +62,36 @@ export function preset(name: Preset, steering: Side): GestureMap {
 }
 
 export function bindingFor(map: GestureMap, hand: Side, gesture: Gesture): Binding | undefined {
-  return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none')
+  return map.find((b) => b.hand === hand && b.gesture === gesture && b.action.kind !== 'none' && !(b.action.kind === 'keys' && !b.action.keys))
+}
+
+/** A slide is over at once, so nothing can be held with it. */
+export const canHold = (gesture: Gesture) => gesture !== 'pinkyLeft' && gesture !== 'pinkyRight'
+
+/** What a gesture can be set to, apart from keys, which always work. */
+export function choices(gesture: Gesture): Action[] {
+  return [
+    ...(gesture === 'point' ? [{ kind: 'move' } as const] : []),
+    ...(gesture === 'twoFingers' || gesture === 'thumbSide' ? [{ kind: 'scroll' } as const] : []),
+    ...(canHold(gesture) ? [{ kind: 'button', button: 'left' } as const, { kind: 'button', button: 'right' } as const] : []),
+    { kind: 'dictate' },
+    ...(canHold(gesture) ? [{ kind: 'dictate', hold: true } as const] : []),
+    { kind: 'none' }
+  ]
+}
+
+/** How long a gesture must last before it acts, in ms. */
+export function holdFor(b: Binding): number {
+  return b.holdMs ?? (b.gesture === 'thumbSide' ? 150 : b.gesture === 'thumbUp' ? 200 : b.action.kind === 'dictate' ? 500 : 0)
+}
+
+/** The same settings with one gesture changed. That makes the map the user's own. */
+export function rebind(h: HandsSettings, binding: Binding): HandsSettings {
+  const rest = mapFor(h).filter((b) => b.hand !== binding.hand || b.gesture !== binding.gesture)
+  return { ...h, preset: 'custom', map: [...rest, binding] }
+}
+
+/** Changing the steering hand swaps what the hands do, in the user's own map too. */
+export function steerWith(h: HandsSettings, steering: Side): HandsSettings {
+  return steering === h.steering ? h : { ...h, steering, map: h.map.map((b) => ({ ...b, hand: other(b.hand) })) }
 }

@@ -42,7 +42,7 @@ import { mcpStatus, resetMcpToken, restartMcp, startMcp, stopMcp } from './mcp'
 import { applyUpdateSetting, checkNow, downloadNow, restartToUpdate, startUpdates, updateStatus } from './updates'
 import { systemOnline } from './online'
 import { say } from './say'
-import { HandMouse } from './hands'
+import { HandMouse, desktopKeysOn } from './hands'
 import type { HandsView, HandsWatch } from '@shared/hands/messages'
 
 // Lets the floating pill find your face, so silent dictation records a close-up of your mouth.
@@ -170,6 +170,12 @@ const hands = new HandMouse({
   prepareCamera,
   onStatus: (s) => broadcast('hands:status', s),
   onFrame: (f) => mainWindow?.webContents.send('hands:frame', f),
+  dictate: (what) => {
+    if (what === 'start') dictation.start()
+    else if (what === 'finish') dictation.stop()
+    else dictation.cancel()
+    return dictation.current === 'recording'
+  },
   onView: showHands
 })
 
@@ -191,6 +197,7 @@ const dictation = new Dictation({
   broadcast: (e: StatusEvent) => {
     broadcast('status', e)
     updateTray(e.state === 'recording', !!e.signing)
+    hands.setDictating(e.state === 'recording' && !e.silent && !e.signing)
     hands.setCameraBusy(e.state === 'recording' && !!(e.silent || e.signing))
   },
   showOverlay: () => {
@@ -463,6 +470,7 @@ function registerIpc() {
   })
   ipcMain.handle('hands:status', () => hands.status())
   ipcMain.handle('hands:watch', (_e, how: HandsWatch) => watchHands(['train', 'look', 'pause'].includes(how) ? how : 'off'))
+  ipcMain.handle('hands:desktopKeys', desktopKeysOn)
   ipcMain.handle('hands:saveTraining', (_e, samples: unknown) => hands.saveTraining(samples))
   ipcMain.handle('dictation:cancel', () => dictation.cancel())
   ipcMain.handle('dictation:state', () => dictation.current)

@@ -3,7 +3,7 @@
 // The camera's picture is not mirrored, so a hand moving to the user's right moves left in it.
 import type { Frame, HandFrame } from '../signs/types'
 import { anchor, handSize, palmFacing, thumbAngle } from './geometry'
-import { bindingFor, type Action, type Gesture, type GestureMap, type Side } from './map'
+import { bindingFor, holdFor, type Action, type Gesture, type GestureMap, type Side } from './map'
 import type { Shape } from './shapes'
 
 export type HandEvent =
@@ -46,13 +46,10 @@ const TREMOR = 0.04 // picture heights a second; slower does not set a direction
 
 const THUMB_LEVEL = 35 // degrees: within this is sideways
 const THUMB_UP = 60
-const THUMB_SIDE_MS = 150
-const THUMB_UP_MS = 200
 const TILT_DEAD = 15
 const TILT_FULL = 70
 const TILT_SPEED = 2000
 
-const PALM_MS = 500
 const FINISH_MS = 150
 const STILL = 0.25 // hand sizes the palm may drift while starting dictation
 const WAVE_STROKE = 0.5 // hand sizes
@@ -160,14 +157,24 @@ export class Controller {
   }
 
   private forget(side: Side, out: Output): void {
-    const { release } = this.hands[side]
-    if (release) out.events.push(release)
+    this.letGo(this.hands[side], out)
     this.hands[side] = new Hand(side)
   }
 
-  private change(hand: Hand, t: number, out: Output): void {
-    if (hand.release) out.events.push(hand.release)
+  private letGo(hand: Hand, out: Output): void {
+    const { release } = hand
     hand.release = null
+    if (release && 'dictate' in release) {
+      if (this.dictating) this.dictate('finish', out)
+    } else if (release) out.events.push(release)
+  }
+
+  private dictates(side: Side): boolean {
+    return this.map.some((b) => b.hand === side && b.action.kind === 'dictate')
+  }
+
+  private change(hand: Hand, t: number, out: Output): void {
+    this.letGo(hand, out)
     hand.waiting = null
     hand.dragging = false
     hand.center = hand.at
@@ -179,13 +186,13 @@ export class Controller {
 
     const { shape } = hand
     if (!shape || shape === 'thumb' || shape === 'pinky') return // these depend on what comes next
-    if (shape === 'fist' && this.dictating && this.bound(hand, 'palm')?.action.kind === 'dictate') {
+    if (shape === 'fist' && this.dictating && this.dictates(hand.side)) {
       hand.waiting = { gesture: 'finish', until: t + FINISH_MS, from: hand.at }
       return
     }
     const binding = this.bound(hand, shape)
     if (!binding) return
-    const wait = binding.holdMs ?? (binding.action.kind === 'dictate' ? PALM_MS : 0)
+    const wait = holdFor(binding)
     if (wait) hand.waiting = { gesture: shape, until: t + wait, from: hand.at }
     else this.fire(hand, binding.action, out)
   }
@@ -201,6 +208,7 @@ export class Controller {
       out.events.push({ keys: action.keys })
     } else if (action.kind === 'dictate' && !this.dictating) {
       this.dictate('start', out)
+      if (action.hold) hand.release = { dictate: 'finish' }
     }
   }
 
@@ -237,7 +245,7 @@ export class Controller {
         this.slide(hand, t, out)
         break
       case 'palm':
-        if (this.dictating && this.bound(hand, 'palm')?.action.kind === 'dictate') this.wave(hand, t, out)
+        if (this.dictating && this.dictates(hand.side)) this.wave(hand, t, out)
     }
   }
 
@@ -252,10 +260,11 @@ export class Controller {
     }
     const binding = this.bound(hand, waiting.gesture)
     if (!binding) return
-    if (binding.action.kind === 'dictate') {
+    // A raised palm is an everyday movement, so this one must face the camera and keep still.
+    if (binding.gesture === 'palm' && binding.action.kind === 'dictate') {
       const drift = Math.hypot(hand.at[0] - waiting.from[0], hand.at[1] - waiting.from[1]) / hand.size
       if (drift > STILL || !palmFacing(seen)) {
-        hand.waiting = { ...waiting, until: t + (binding.holdMs ?? PALM_MS), from: hand.at }
+        hand.waiting = { ...waiting, until: t + holdFor(binding), from: hand.at }
         return
       }
     }
@@ -297,7 +306,7 @@ export class Controller {
     if (zone !== thumb.zone) hand.thumb = { zone, since: t, mode: null }
     if (!zone) return
     const binding = this.bound(hand, zone === 'side' ? 'thumbSide' : 'thumbUp')
-    if (!binding || t - hand.thumb.since < (binding.holdMs ?? (zone === 'side' ? THUMB_SIDE_MS : THUMB_UP_MS)) - 1) return
+    if (!binding || t - hand.thumb.since < holdFor(binding) - 1) return
     hand.thumb.mode = binding.action.kind === 'scroll' ? 'scroll' : 'spent'
     if (hand.thumb.mode === 'spent') this.fire(hand, binding.action, out)
   }

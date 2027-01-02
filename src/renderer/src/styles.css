@@ -479,11 +479,18 @@ select {
 
 /* ---------- Hand mouse ---------- */
 .hands-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
-.hands-gesture { display: flex; justify-content: space-between; gap: 14px; margin: 0 -12px; padding: 11px 12px; border-radius: var(--radius-sm); font-size: 13.5px; transition: background 120ms ease; }
+.hands-gesture { display: flex; justify-content: space-between; gap: 14px; width: calc(100% + 24px); margin: 0 -12px; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; padding: 11px 12px; border-radius: var(--radius-sm); font-size: 13.5px; transition: background 120ms ease; }
 .hands-gesture b { font-weight: 500; text-align: right; }
 .hands-gesture span { color: var(--text-2); }
+.hands-gesture:not(.on):hover { background: var(--surface-2); }
+.hands-gesture:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.hands-gesture.unset b { font-weight: 400; color: var(--text-2); }
+.hands-editor { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 16px; }
+.hands-editor label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; font-size: 13px; }
+.hands-editor label > span { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.hands-editor input[type='range'] { width: 110px; }
 .hands-gesture.on { background: var(--primary); }
-.hands-gesture.on, .hands-gesture.on span { color: var(--primary-fg); }
+.hands-gesture.on, .hands-gesture.on span, .hands-gesture.on b { color: var(--primary-fg); }
 .hands-training { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px 24px 20px; background: var(--bg); }
 .hands-stage { position: relative; flex: 1 1 0; min-height: 0; aspect-ratio: 16 / 9; max-width: 100%; border-radius: var(--radius); overflow: hidden; background: #000; outline: 6px solid var(--line); }
 .hands-stage.hold { outline-color: #34c759; }

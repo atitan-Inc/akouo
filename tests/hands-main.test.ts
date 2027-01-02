@@ -24,10 +24,11 @@ vi.mock('node:child_process', () => ({
     return child
   }
 }))
-const { HandMouse, cleanSamples } = await import('../src/main/hands')
+const { HandMouse, cleanSamples, desktopShortcuts } = await import('../src/main/hands')
 
 const POINT = { out: ['index' as const], thumb: [1.1, -1.2] as [number, number] }
 const PINCH = { out: ['index' as const, 'middle' as const, 'ring' as const, 'little' as const], thumb: [0.3, -1.95] as [number, number] }
+const PALM = { out: ['index' as const, 'middle' as const, 'ring' as const, 'little' as const], thumb: [1.3, -0.9] as [number, number] }
 const rows = (o: Parameters<typeof makeHand>[0]) => Array.from({ length: 30 }, () => features(makeHand(o)))
 const SAMPLES = { point: rows(POINT), pinchIndex: rows(PINCH) }
 const ON: HandsSettings = { ...DEFAULT_SETTINGS.hands, enabled: true }
@@ -36,11 +37,14 @@ let file = ''
 let views: (HandsView | null)[] = []
 let frames: HandsFrame[] = []
 let allowed = true
+let canRecord = true
+let said: string[] = []
 const settled = () => new Promise((r) => setTimeout(r, 0))
 function make() {
   return new HandMouse({
     helper: () => '/helper', file: () => file, prepareCamera: async () => allowed,
-    onStatus: () => {}, onFrame: (f) => frames.push(f), onView: (v) => views.push(v)
+    onStatus: () => {}, onFrame: (f) => frames.push(f), onView: (v) => views.push(v),
+    dictate: (what) => (said.push(what), what === 'start' && canRecord)
   })
 }
 const helper = () => spawned.at(-1) as Fake
@@ -55,7 +59,8 @@ const buttons = () => helper().got.flatMap((c) => c.events ?? []).filter((e) => 
 beforeEach(() => {
   file = join(mkdtempSync(join(tmpdir(), 'akouo-hands-')), 'hands.json')
   spawned.length = views.length = frames.length = 0
-  allowed = true
+  allowed = canRecord = true
+  said = []
   t = 0
 })
 async function running() {
@@ -158,6 +163,36 @@ describe('hand mouse in the background', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('starts dictation with the palm, and tries again if it was refused', async () => {
+    const palm = makeHand({ ...PALM, side: 'left', at: [1.3, 0.7] })
+    writeFileSync(file, JSON.stringify({ samples: { ...SAMPLES, palm: rows(PALM) } }))
+    const mouse = make()
+    mouse.apply(ON)
+    await settled()
+    canRecord = false
+    show(1500, palm)
+    expect(said).toEqual(['start'])
+    canRecord = true
+    show(700)
+    show(1500, palm)
+    expect(said).toEqual(['start', 'start'])
+    show(700)
+    show(1500, palm) // already recording
+    expect(said).toEqual(['start', 'start'])
+    mouse.setDictating(false) // ended with a key
+    show(700)
+    show(1500, palm)
+    expect(said).toHaveLength(3)
+  })
+
+  it('notices when macOS has its desktop shortcuts off', () => {
+    const keys = (n: number, on: number) => `    ${n} =     {\n        enabled = ${on};\n        value = { };\n    };\n`
+    expect(desktopShortcuts(keys(79, 1) + keys(81, 1))).toBe(true)
+    expect(desktopShortcuts(keys(79, 1) + keys(81, 0))).toBe(false)
+    expect(desktopShortcuts(keys(179, 0) + keys(80, 0))).toBe(true)
+    expect(desktopShortcuts('')).toBe(true)
   })
 
   it('ignores a damaged training file', async () => {

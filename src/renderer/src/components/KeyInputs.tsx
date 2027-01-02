@@ -10,7 +10,7 @@ const mac = () => window.akouo.app.platform === 'darwin'
 // - this window (works even when the system hasn't let the watcher see keys yet).
 // Only one box records at a time: starting another one stops this one.
 type CaptureEv = { id: number; held?: string[]; done?: string; refused?: 'needModifier'; cancelled?: true }
-function useSystemCapture(kind: 'shortcut' | 'holdKey', handlers: { onHeld?: (m: string[]) => void; onDone: (v: string) => void; onRefused?: () => void; onEnd: () => void }) {
+function useSystemCapture(kind: 'shortcut' | 'holdKey' | 'keys', handlers: { onHeld?: (m: string[]) => void; onDone: (v: string) => void; onRefused?: () => void; onEnd: () => void }) {
   const id = useRef<number | null>(null)
   const h = useRef(handlers)
   h.current = handlers
@@ -149,7 +149,7 @@ function normalizeKey(code: string, key: string): string | null {
   if (/^Digit\d$/.test(code)) return code.slice(5)
   if (/^F\d+$/.test(code)) return code
   const map: Record<string, string> = {
-    Period: '.', Comma: ',', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backquote: '`',
+    Escape: 'Escape', Period: '.', Comma: ',', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backquote: '`',
     Minus: '-', Equal: '=', Backslash: '\\', Enter: 'Return', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete',
     ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown'
   }
@@ -157,7 +157,8 @@ function normalizeKey(code: string, key: string): string | null {
 }
 
 // `onChange` answers true if the shortcut works, or else false or the reason to show.
-export function ShortcutInput({ value, onChange }: { value: string; onChange: (accel: string) => Promise<boolean | string> }) {
+// `any` takes any keys at all: single ones, Escape and modifiers alone too.
+export function ShortcutInput({ value, any = false, onChange }: { value: string; any?: boolean; onChange: (accel: string) => Promise<boolean | string> }) {
   const t = useT()
   const [listening, setListeningRaw] = useState(false)
   const [viaWindow, setViaWindow] = useState(false)
@@ -171,7 +172,7 @@ export function ShortcutInput({ value, onChange }: { value: string; onChange: (a
     const ok = await onChange(accel)
     setHint(ok === true ? '' : ok || t('set.shortcutFailed'))
   }
-  const sys = useSystemCapture('shortcut', {
+  const sys = useSystemCapture(any ? 'keys' : 'shortcut', {
     onHeld: (mods) => setHeld(shortcutLabel(mods.join('+'), platform)),
     onRefused: refusedHint,
     onDone: (accel) => void save(accel),
@@ -205,24 +206,35 @@ export function ShortcutInput({ value, onChange }: { value: string; onChange: (a
     const down = async (e: KeyboardEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) return void setListening(false)
+      if (!any && e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) return void setListening(false)
       const { accel, mods } = accelFrom(e, isMac)
       if (!accel) return setHeld(shortcutLabel(mods.join('+'), platform))
       const key = accel.split('+').pop()!
-      if (!/^F\d+$/.test(key) && (!mods.length || (mods.length === 1 && mods[0] === 'Shift'))) return refusedHint()
+      if (!any && !/^F\d+$/.test(key) && (!mods.length || (mods.length === 1 && mods[0] === 'Shift'))) return refusedHint()
       await setListening(false)
       await save(accel)
     }
+    const up = async (e: KeyboardEvent) => {
+      const mods = accelFrom(e, isMac).mods // those still down
+      const released = { Meta: 'Command', Control: 'Control', Alt: 'Alt', Shift: 'Shift' }[e.key]
+      if (!any || !released) return
+      await setListening(false)
+      await save(['Command', 'Control', 'Alt', 'Shift'].filter((m) => m === released || mods.includes(m)).join('+'))
+    }
     window.addEventListener('keydown', down, true)
-    return () => window.removeEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    return () => {
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+    }
   }, [listening, viaWindow])
 
   return (
     <div className="shortcut-field" ref={box}>
       <button className={`shortcut ${listening ? 'listening' : ''}`} onClick={() => setListening(!listening)} aria-label={t('set.changeShortcut')}>
-        {listening ? held || t('set.recordShortcut') : shortcutLabel(value, platform)}
+        {listening ? held || t('set.recordShortcut') : value ? shortcutLabel(value, platform) : t('hands.recordKeys')}
       </button>
-      {listening ? <span className="field-hint">{hint || t('set.escToCancel')}</span> : hint && <span className="field-hint">{hint}</span>}
+      {listening ? <span className="field-hint">{hint || t(any ? 'hands.clickToCancel' : 'set.escToCancel')}</span> : hint && <span className="field-hint">{hint}</span>}
     </div>
   )
 }

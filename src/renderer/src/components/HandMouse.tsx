@@ -1,11 +1,13 @@
 // Settings → Hand mouse
 import { useEffect, useState } from 'react'
-import { mapFor, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
+import { GESTURES, canHold, choices, holdFor, mapFor, rebind, steerWith, type Action, type Binding, type Gesture, type HandsSettings, type Preset, type Side } from '@shared/hands/map'
 import type { HandsFrame, HandsStatus } from '@shared/hands/messages'
 import { useT } from '../i18n'
 import type { StringKey } from '../i18n/en'
 import { Group, Section } from '../pages/Settings'
 import { shortcutLabel, useApp } from '../state'
+import { usedForDictation } from '@shared/signs/library'
+import { ShortcutInput } from './KeyInputs'
 import { HandTraining } from './HandTraining'
 import { Notice, Row, Select, Toggle } from './ui'
 
@@ -23,6 +25,7 @@ export function useActionLabel(): (a: Action) => string {
   const t = useT()
   return (a) => {
     if (a.kind === 'keys') return shortcutLabel(a.keys, window.akouo.app.platform)
+    if (a.kind === 'dictate' && a.hold) return t('hands.do.dictateHold')
     return t((a.kind === 'button' ? `hands.do.${a.button}` : `hands.do.${a.kind}`) as StringKey)
   }
 }
@@ -50,6 +53,7 @@ export function HandMouseSection() {
   const h = s.hands
   const [status, setStatus] = useState<HandsStatus | null>(null)
   const [training, setTraining] = useState(false)
+  const [editing, setEditing] = useState('')
   const [frame, setFrame] = useState<HandsFrame | null>(null)
   const set = (patch: Partial<HandsSettings>) => update({ hands: { ...h, ...patch } })
 
@@ -123,7 +127,7 @@ export function HandMouseSection() {
           />
         </Row>
         <Row label={t('hands.steering')}>
-          <Select<Side> value={h.steering} options={[{ value: 'right', label: t('hands.right') }, { value: 'left', label: t('hands.left') }]} onChange={(steering) => set({ steering })} />
+          <Select<Side> value={h.steering} options={[{ value: 'right', label: t('hands.right') }, { value: 'left', label: t('hands.left') }]} onChange={(steering) => update({ hands: steerWith(h, steering) })} />
         </Row>
         <Row label={t('hands.speed')}>
           <input type="range" min={0.3} max={2.5} step={0.1} value={h.speed} aria-label={t('hands.speed')} onChange={(e) => set({ speed: Number(e.target.value) })} />
@@ -136,9 +140,20 @@ export function HandMouseSection() {
       <div className="hands-maps">
         {hands.map((hand) => (
           <Group key={hand} title={t(`hands.${hand}Hand` as StringKey)}>
-            {map.filter((b) => b.hand === hand && b.action.kind !== 'none' && b.action.kind !== 'dictate').map((b) => (
-              <GestureRow key={b.gesture} binding={b} on={making(b.gesture, hand, frame)} />
-            ))}
+            {GESTURES.map((gesture) => {
+              const binding = map.find((b) => b.hand === hand && b.gesture === gesture) ?? { hand, gesture, action: { kind: 'none' } }
+              const id = `${hand} ${gesture}`
+              return (
+                <GestureRow
+                  key={id}
+                  binding={binding}
+                  on={making(gesture, hand, frame)}
+                  open={editing === id}
+                  onOpen={() => setEditing(editing === id ? '' : id)}
+                  onChange={(b) => void update({ hands: rebind(h, b) })}
+                />
+              )
+            })}
           </Group>
         ))}
       </div>
@@ -147,13 +162,91 @@ export function HandMouseSection() {
   )
 }
 
-function GestureRow({ binding, on }: { binding: Binding; on: boolean }) {
+const same = (a: Action, b: Action) => a.kind === b.kind && (a.kind !== 'button' || a.button === (b as typeof a).button) && (a.kind !== 'dictate' || !a.hold === !(b as typeof a).hold)
+
+function GestureRow({ binding: b, on, open, onOpen, onChange }: { binding: Binding; on: boolean; open: boolean; onOpen: () => void; onChange: (b: Binding) => void }) {
   const t = useT()
   const label = useActionLabel()
+  const { action, gesture } = b
+  const nothing = gesture === 'fist' ? t('hands.do.pause') : t('hands.do.none')
   return (
-    <div className={`hands-gesture ${on ? 'on' : ''}`}>
-      <span>{t(`hands.gesture.${binding.gesture}` as StringKey)}</span>
-      <b>{label(binding.action)}</b>
+    <>
+      <button className={`hands-gesture ${on ? 'on' : ''} ${action.kind === 'none' ? 'unset' : ''}`} aria-expanded={open} onClick={onOpen}>
+        <span>{t(`hands.gesture.${gesture}` as StringKey)}</span>
+        <b>{action.kind === 'none' ? nothing : label(action)}</b>
+      </button>
+      {open && <GestureEditor binding={b} nothing={nothing} onChange={onChange} />}
+    </>
+  )
+}
+
+function GestureEditor({ binding: b, nothing, onChange }: { binding: Binding; nothing: string; onChange: (b: Binding) => void }) {
+  const t = useT()
+  const label = useActionLabel()
+  const { settings: s } = useApp()
+  const [desktops, setDesktops] = useState(true)
+  const { action, gesture } = b
+  const keys = action.kind === 'keys' ? action.keys : ''
+  const desktopKeys = keys === 'Control+Left' || keys === 'Control+Right'
+  useEffect(() => {
+    if (desktopKeys) void window.akouo.hands.desktopKeys().then(setDesktops)
+  }, [desktopKeys])
+
+  const options = choices(gesture)
+  const pinch = gesture === 'pinchIndex' || gesture === 'pinchMiddle'
+  const waits = action.kind !== 'none' && action.kind !== 'move' && !(action.kind === 'scroll' && gesture === 'twoFingers') && canHold(gesture)
+  const seconds = holdFor(b) / 1000
+  const firmness = b.firmness ?? 1
+  return (
+    <div className="hands-editor">
+      <label>
+        {t('hands.action')}
+        <Select
+          value={action.kind === 'keys' ? 'keys' : String(options.findIndex((o) => same(o, action)))}
+          options={[
+            ...options.map((o, i) => ({ value: String(i), label: o.kind === 'none' ? nothing : label(o) })),
+            { value: 'keys', label: t('hands.do.keys') }
+          ]}
+          // A new action starts with its own usual wait.
+          onChange={(v) => onChange({ ...b, holdMs: undefined, action: v === 'keys' ? { kind: 'keys', keys: '' } : options[Number(v)] })}
+        />
+      </label>
+      {action.kind === 'keys' && (
+        <label>
+          {t('hands.keys')}
+          <ShortcutInput any value={keys} onChange={async (pressed) => (onChange({ ...b, action: { ...action, keys: pressed } }), true)} />
+        </label>
+      )}
+      {action.kind === 'keys' && canHold(gesture) && (
+        <label>
+          {t('hands.press')}
+          <Select
+            value={action.hold ? 'hold' : 'once'}
+            options={[{ value: 'once', label: t('hands.press.once') }, { value: 'hold', label: t('hands.press.hold') }]}
+            onChange={(v) => onChange({ ...b, action: { ...action, hold: v === 'hold' } })}
+          />
+        </label>
+      )}
+      {keys && (usedForDictation(keys, s) || keys === s.signing.hotkey) && <Notice kind="warn">{t('hands.ownShortcut')}</Notice>}
+      {desktopKeys && !desktops && <Notice kind="warn">{t('hands.desktopsOff')}</Notice>}
+      {pinch && action.kind !== 'none' && (
+        <label>
+          {t('hands.firmness')}
+          <span>
+            {t('hands.light')} <input type="range" min={0.6} max={2} step={0.1} value={firmness} onChange={(e) => onChange({ ...b, firmness: Number(e.target.value) })} /> {t('hands.firm')}
+          </span>
+        </label>
+      )}
+      {waits && (
+        <label>
+          {t('hands.holdFor')}
+          <span>
+            <input type="range" min={action.kind === 'dictate' ? 0.2 : 0} max={1.5} step={0.05} value={seconds} onChange={(e) => onChange({ ...b, holdMs: Math.round(Number(e.target.value) * 1000) })} />{' '}
+            {t('hands.seconds', { n: seconds.toFixed(2) })}
+          </span>
+        </label>
+      )}
+      {action.kind === 'dictate' && !action.hold && <p className="muted small">{t('hands.dictateHint')}</p>}
     </div>
   )
 }
