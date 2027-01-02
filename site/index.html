@@ -32,6 +32,7 @@ main{position:relative;flex:1;display:flex;flex-direction:column;align-items:cen
 h1{margin:0;font-weight:600;font-size:clamp(56px,9vw,112px);line-height:1;letter-spacing:-.045em}
 .tagline{margin:0;font-size:clamp(20px,2.4vw,26px);font-weight:500;letter-spacing:-.01em}
 .lede{margin:0;max-width:520px;font-size:16px;line-height:1.55;color:#3f4142}
+.lede a{color:#1b1b1b}
 .glass{background:rgba(255,255,255,.52);-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);border:1px solid rgba(255,255,255,.85);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(27,27,27,.04),0 1px 2px rgba(27,27,27,.06),0 12px 32px rgba(27,27,27,.08)}
 .lift{transition:transform 160ms ease}
 .lift:hover{transform:translateY(-1px)}
@@ -70,14 +71,6 @@ form{display:flex;flex-direction:column;gap:14px}
 footer{position:relative;text-align:center;padding:0 24px 32px;font-size:13px;color:#4f5254}
 footer a,footer button{color:#3f4142}
 footer button{padding:0;border:0;background:none;font:inherit;text-decoration:underline;cursor:pointer}
-.hands{position:relative;width:100%;max-width:1120px;margin:0 auto;padding:16px 24px 72px;display:flex;flex-direction:column;align-items:center;gap:24px;text-align:center}
-h2{margin:0;font-size:clamp(28px,4vw,40px);font-weight:600;line-height:1.1;letter-spacing:-.03em}
-.cards{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;text-align:left}
-.cards figure{margin:0;padding:12px 12px 18px;border-radius:24px}
-.cards canvas{display:block;width:100%;aspect-ratio:8/5;border-radius:14px;--hand-soft:#d9d9d9}
-.cards figcaption{padding:10px 8px 0;font-size:14px;line-height:1.5;color:#3f4142}
-.cards b{display:block;font:600 17px 'DM Sans',sans-serif;color:#1b1b1b}
-.all{font-size:15px;font-weight:500;color:#1b1b1b;min-height:44px;display:inline-flex;align-items:center}
 [hidden]{display:none !important}
 /* Wider screens: sizes follow the window's height so the page fits without scrolling.
    Nothing has a fixed height, so a window that is too short scrolls as usual. */
@@ -108,7 +101,8 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
 <img class="app-icon" src="/assets/app-icon.png" width="144" height="144" alt="akouo.Os app icon">
 <h1 class="brand">akouo.Os</h1>
 <p class="tagline brand">Speak, point, work.</p>
-<p class="lede">Talk in any of 99 languages or mouth the words silently, and your text appears wherever you type. On a Mac, your hands can be the mouse too. Speech and hand tracking run on your own computer.</p>
+<p class="lede">Talk in any language or mouth the words silently, and your text appears wherever you type. On a Mac, make your hands the mouse with <a href="/gestures">15 distinct gestures</a>.</p>
+<p class="lede">Run local with <a href="/specs">recommended specs</a>, or connect cloud providers.</p>
 </div>
 
 <div class="downloads">
@@ -126,24 +120,8 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
 </div>
 </main>
 
-<section class="hands" aria-labelledby="hands-title">
-<h2 class="brand" id="hands-title">On a Mac, your hands are the mouse</h2>
-<div class="cards">
-<figure class="glass"><canvas data-gesture="point" aria-hidden="true"></canvas><figcaption><b>Move</b>Thumb and index out. Lean your hand to steer.</figcaption></figure>
-<figure class="glass"><canvas data-gesture="pinchIndex" data-side="left" aria-hidden="true"></canvas><figcaption><b>Click</b>Touch thumb and index. Hold to drag.</figcaption></figure>
-<figure class="glass"><canvas data-gesture="thumbSide" aria-hidden="true"></canvas><figcaption><b>Scroll</b>Thumb sideways, then tilt it.</figcaption></figure>
-<figure class="glass"><canvas data-gesture="palm" data-side="left" aria-hidden="true"></canvas><figcaption><b>Dictate</b>Open your palm and start talking.</figcaption></figure>
+<footer>© 2026 aTitan, Inc. · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <button type="button" id="repo">GitHub repo</button> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
 </div>
-<a class="all" href="/gestures">See every gesture</a>
-</section>
-
-<footer>© 2026 aTitan, Inc. · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <button type="button" id="repo">GitHub repo</button> · <a href="/gestures">Gestures</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
-</div>
-
-<script type="module">
-import { play } from '/assets/hand.js'
-for (const c of document.querySelectorAll('canvas[data-gesture]')) play(c, { ...c.dataset })
-</script>
 
 <dialog id="access" class="glass" aria-label="Get a link to the GitHub repo">
 <form id="form" novalidate>
