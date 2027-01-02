@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>akouo.Os — use your computer with your voice, lips and hands</title>
-<meta name="description" content="Speak, mouth, sign or point. Open-source dictation by voice in 99 languages, by reading your lips or by your own signs, and a hand-controlled mouse on the Mac.">
+<meta name="description" content="Speak, mouth or point. Open-source dictation by voice in 99 languages or by reading your lips, and a hand-controlled mouse on the Mac.">
 <meta property="og:title" content="akouo.Os">
-<meta property="og:description" content="Speak, mouth, sign or point. Use your Mac or PC with your voice, lips and hands.">
+<meta property="og:description" content="Speak, mouth or point. Use your Mac or PC with your voice, lips and hands.">
 <meta property="og:image" content="/assets/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;background:#f9f9f9;color:#1b1b1b}
-html{scroll-padding-top:88px}
+html{scroll-padding-top:88px;overscroll-behavior:none}
 body{font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 .brand{font-family:'DM Sans',system-ui,sans-serif}
 .page{position:relative;min-height:100vh;overflow:clip;display:flex;flex-direction:column}
@@ -36,9 +36,12 @@ h1{margin:0;font-weight:600;font-size:clamp(56px,9vw,112px);line-height:1;letter
 .lift{transition:transform 160ms ease}
 .lift:hover{transform:translateY(-1px)}
 :focus-visible{outline:2px solid #1b1b1b;outline-offset:3px}
-.cta{display:inline-flex;align-items:center;gap:12px;min-height:56px;padding:0 28px 0 18px;border-radius:999px;font:600 17px 'DM Sans',sans-serif;color:#1b1b1b;cursor:pointer}
-.cta img{width:26px;height:26px}
-form.glass{display:flex;flex-direction:column;gap:14px;width:100%;max-width:480px;padding:22px;border-radius:28px;text-align:left}
+dialog{width:min(480px,calc(100% - 32px));max-width:none;padding:0;border-radius:28px;color:#1b1b1b;text-align:left}
+/* The page shows through, faded, behind the window. */
+dialog::backdrop{background:rgba(249,249,249,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+html:has(dialog[open]){overflow:hidden}
+form,.done{padding:22px}
+form{display:flex;flex-direction:column;gap:14px}
 .form-head{display:flex;align-items:center;gap:10px}
 .form-head img{width:22px;height:22px}
 .form-head label{font:600 16px 'DM Sans',sans-serif}
@@ -51,7 +54,8 @@ form.glass{display:flex;flex-direction:column;gap:14px;width:100%;max-width:480p
 .form-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .small{font-size:13px;color:#4f5254}
 .link{min-height:44px;padding:0 4px;border:0;background:none;font:500 14px Inter,sans-serif;color:#3f4142;text-decoration:underline;cursor:pointer}
-.done{display:inline-flex;align-items:center;gap:12px;min-height:56px;padding:12px 24px 12px 14px;border-radius:999px;max-width:100%;text-align:left;font-size:16px}
+.done{display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.45;overflow-wrap:anywhere}
+.done .link{margin-left:auto}
 .check{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border-radius:50%;background:#1b1b1b}
 .downloads{display:flex;flex-direction:column;align-items:center;gap:16px;width:100%}
 .eyebrow{font-size:13px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:#4f5254}
@@ -60,9 +64,9 @@ form.glass{display:flex;flex-direction:column;gap:14px;width:100%;max-width:480p
 .dl span.t{display:flex;flex-direction:column;align-items:flex-start;line-height:1.2}
 .dl .k{font-size:12px;color:#4f5254}
 .dl .p{font:600 18px 'DM Sans',sans-serif}
-.note{max-width:560px;margin:0;font-size:13px;line-height:1.5;color:#4f5254}
 footer{position:relative;text-align:center;padding:0 24px 32px;font-size:13px;color:#4f5254}
-footer a{color:#3f4142}
+footer a,footer button{color:#3f4142}
+footer button{padding:0;border:0;background:none;font:inherit;text-decoration:underline;cursor:pointer}
 [hidden]{display:none !important}
 /* Wider screens: sizes follow the window's height so the page fits without scrolling.
    Nothing has a fixed height, so a window that is too short scrolls as usual. */
@@ -72,8 +76,7 @@ main{padding-block:clamp(8px,8vh - 52px,40px) clamp(20px,8vh - 40px,48px);gap:cl
 .hero{gap:clamp(10px,2.8vh - 10px,20px)}
 .hero .app-icon{width:clamp(88px,12.8vh,144px);height:auto}
 h1{font-size:clamp(56px,min(9vw,10.4vh),112px)}
-.lede,.note{max-width:640px;text-wrap:balance}
-form.glass{padding:clamp(16px,2vh,22px) 22px;gap:clamp(8px,1.3vh,14px)}
+.lede{max-width:640px;text-wrap:balance}
 .downloads{gap:clamp(10px,1.5vh,16px)}
 footer{padding-bottom:clamp(14px,2vh,32px)}
 }
@@ -93,17 +96,30 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
 <div class="hero">
 <img class="app-icon" src="/assets/app-icon.png" width="144" height="144" alt="akouo.Os app icon">
 <h1 class="brand">akouo.Os</h1>
-<p class="tagline brand">Speak, mouth, sign or point.</p>
-<p class="lede">Talk in any of 99 languages, mouth the words silently, or teach akouo your own signs, and your text appears wherever you type. On a Mac, your hands can be the mouse too. Speech and hand tracking run on your own computer.</p>
+<p class="tagline brand">Speak, mouth or point.</p>
+<p class="lede">Talk in any of 99 languages or mouth the words silently, and your text appears wherever you type. On a Mac, your hands can be the mouse too. Speech and hand tracking run on your own computer.</p>
 </div>
 
-<button type="button" id="cta" class="cta glass lift">
-<img src="/assets/github-mark.png" alt="">
-<span>Get access to the GitHub repo</span>
-<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1b1b1b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-</button>
+<div class="downloads">
+<span class="eyebrow">Download the app</span>
+<div class="dl">
+<a href="https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg" class="glass lift">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="#1b1b1b"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47c-1.34.03-1.77-.79-3.29-.79c-1.53 0-2 .77-3.27.82c-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51c1.28-.02 2.5.87 3.29.87c.78 0 2.26-1.07 3.81-.91c.65.03 2.47.26 3.64 1.98c-.09.06-2.17 1.28-2.15 3.81c.03 3.02 2.65 4.03 2.68 4.04c-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5c.13 1.17-.34 2.35-1.04 3.19c-.69.85-1.83 1.51-2.95 1.42c-.15-1.15.41-2.35 1.05-3.11"/></svg>
+<span class="t"><span class="k">Download for</span><span class="p">Mac</span></span>
+</a>
+<a href="https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-windows-setup.exe" class="glass lift">
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#1b1b1b"><path d="M3 12V6.75l6-1.32v6.48zm17-9v8.75l-10 .15V5.21zM3 13l6 .09v6.81l-6-1.15zm17 .25V22l-10-1.91V13.1z"/></svg>
+<span class="t"><span class="k">Download for</span><span class="p">Windows</span></span>
+</a>
+</div>
+</div>
+</main>
 
-<form id="form" class="glass" hidden novalidate>
+<footer>© 2026 aTitan · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <button type="button" id="repo">GitHub repo</button> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
+</div>
+
+<dialog id="access" class="glass" aria-label="Get access to the GitHub repo">
+<form id="form" novalidate>
 <div class="form-head">
 <img src="/assets/github-mark.png" alt="">
 <label for="email">Where should we send your GitHub invite?</label>
@@ -117,42 +133,26 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
 <p id="error" class="error" role="alert" hidden></p>
 <div class="form-foot">
 <span class="small">We only use it to invite you to the repo.</span>
-<button type="button" id="back" class="link">Back</button>
+<button type="button" class="link" data-close>Close</button>
 </div>
 </form>
 
-<div id="done" class="done glass" role="status" hidden>
+<div id="done" class="done" role="status" hidden>
 <span class="check"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f9f9f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
 <span><strong class="brand">You’re on the list.</strong> Your GitHub invite goes to <span id="done-email"></span>.</span>
+<button type="button" class="link" data-close>Close</button>
 </div>
-
-<div class="downloads">
-<span class="eyebrow">Or download the app</span>
-<div class="dl">
-<a href="https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg" class="glass lift">
-<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="#1b1b1b"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47c-1.34.03-1.77-.79-3.29-.79c-1.53 0-2 .77-3.27.82c-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51c1.28-.02 2.5.87 3.29.87c.78 0 2.26-1.07 3.81-.91c.65.03 2.47.26 3.64 1.98c-.09.06-2.17 1.28-2.15 3.81c.03 3.02 2.65 4.03 2.68 4.04c-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5c.13 1.17-.34 2.35-1.04 3.19c-.69.85-1.83 1.51-2.95 1.42c-.15-1.15.41-2.35 1.05-3.11"/></svg>
-<span class="t"><span class="k">Download for</span><span class="p">Mac</span></span>
-</a>
-<a href="https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-windows-setup.exe" class="glass lift">
-<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#1b1b1b"><path d="M3 12V6.75l6-1.32v6.48zm17-9v8.75l-10 .15V5.21zM3 13l6 .09v6.81l-6-1.15zm17 .25V22l-10-1.91V13.1z"/></svg>
-<span class="t"><span class="k">Download for</span><span class="p">Windows</span></span>
-</a>
-</div>
-<p class="note">Mac: Apple silicon (M1 and later). The Mac app is signed and notarized by Apple. The Windows app isn’t signed by Microsoft yet, so the first time you open it, choose More info → Run anyway.</p>
-</div>
-</main>
-
-<footer>© 2026 aTitan · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
-</div>
+</dialog>
 
 <script>
 (() => {
   const $ = (id) => document.getElementById(id)
-  const cta = $('cta'), form = $('form'), done = $('done'), email = $('email'), error = $('error'), submit = $('submit')
-  const show = (el) => { for (const x of [cta, form, done]) x.hidden = x !== el }
+  const access = $('access'), form = $('form'), done = $('done'), email = $('email'), error = $('error'), submit = $('submit')
+  const show = (el) => { for (const x of [form, done]) x.hidden = x !== el }
   const fail = (msg) => { error.textContent = msg; error.hidden = false }
-  cta.addEventListener('click', () => { show(form); email.focus() })
-  $('back').addEventListener('click', () => { error.hidden = true; show(cta); cta.focus() })
+  $('repo').addEventListener('click', () => { error.hidden = true; show(form); access.showModal(); email.focus() })
+  // Close, or a click outside the window. Escape works by itself.
+  access.addEventListener('click', (e) => { if (e.target === access || e.target.closest('[data-close]')) access.close() })
   email.addEventListener('input', () => { error.hidden = true })
   form.addEventListener('submit', async (e) => {
     e.preventDefault()

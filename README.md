@@ -25,7 +25,7 @@ akouo is made by aTitan. Speech and hand tracking run on your own computer. Sile
 
 ## Download
 
-- **Mac (Apple silicon):** [akouo-mac-apple-silicon.dmg](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
+- **Mac (Apple silicon, M1 and later):** [akouo-mac-apple-silicon.dmg](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
 - **Windows:** [akouo-windows-setup.exe](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-windows-setup.exe)
 
 The Mac app is signed and notarized by Apple. The Windows installer isn't signed by Microsoft yet: the first time you open it, choose More info → Run anyway.
