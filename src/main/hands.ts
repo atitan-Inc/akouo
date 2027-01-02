@@ -295,7 +295,7 @@ export class HandMouse {
       target: out.pointing ? this.target : null,
       push: out.pointing ? [px * scale, py * scale] : [0, 0],
       // The picture is not mirrored, so left and right are swapped for the user.
-      fingers: out.pointing && hand ? [((hand.points[4][0] - hand.points[8][0]) / size) * FINGER_SCALE, ((hand.points[8][1] - hand.points[4][1]) / size) * FINGER_SCALE] : null,
+      fingers: out.pointing && hand && now[side].shape === 'point' ? [((hand.points[4][0] - hand.points[8][0]) / size) * FINGER_SCALE, ((hand.points[8][1] - hand.points[4][1]) / size) * FINGER_SCALE] : null,
       doing: out.window
         ? 'window'
         : button?.kind === 'button' ? (button.button === 'left' ? 'press' : 'menu') : out.scroll || now.left.scrolling || now.right.scrolling ? 'scroll' : out.pointing ? 'move' : 'rest'

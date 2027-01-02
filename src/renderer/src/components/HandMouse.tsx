@@ -278,6 +278,7 @@ function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Bin
           </span>
         </label>
       )}
+      {action.kind === 'move' && gesture === 'palm' && <p className="muted small">{t('hands.palmMoveHint')}</p>}
       {action.kind === 'window' && <p className="muted small">{t('hands.windowHint')}</p>}
       {action.kind === 'dictate' && !action.hold && (
         <>
