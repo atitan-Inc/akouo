@@ -54,8 +54,11 @@ form{display:flex;flex-direction:column;gap:14px}
 .form-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .small{font-size:13px;color:#4f5254}
 .link{min-height:44px;padding:0 4px;border:0;background:none;font:500 14px Inter,sans-serif;color:#3f4142;text-decoration:underline;cursor:pointer}
-.done{display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.45;overflow-wrap:anywhere}
-.done .link{margin-left:auto}
+.done{display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.45}
+.done{overflow-wrap:break-word}
+.done>span:not(.check){min-width:0}
+.done .link{margin-left:auto;flex:none}
+.done a{color:inherit}
 .check{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border-radius:50%;background:#1b1b1b}
 .downloads{display:flex;flex-direction:column;align-items:center;gap:16px;width:100%}
 .eyebrow{font-size:13px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:#4f5254}
@@ -115,31 +118,31 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
 </div>
 </main>
 
-<footer>© 2026 aTitan · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <button type="button" id="repo">GitHub repo</button> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
+<footer>© 2026 aTitan, Inc. · akouo is open source under the <a href="https://github.com/atitan-Inc/akouo/blob/main/LICENSE">MIT license</a> · <button type="button" id="repo">GitHub repo</button> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>
 </div>
 
-<dialog id="access" class="glass" aria-label="Get access to the GitHub repo">
+<dialog id="access" class="glass" aria-label="Get a link to the GitHub repo">
 <form id="form" novalidate>
 <div class="form-head">
 <img src="/assets/github-mark.png" alt="">
-<label for="email">Where should we send your GitHub invite?</label>
+<label for="email">Where should we send the link?</label>
 </div>
 <div class="row">
 <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@company.com" maxlength="254">
-<button type="submit" id="submit">Request access</button>
+<button type="submit" id="submit">Send link</button>
 </div>
 <!-- Left empty by people; filled in by bots. -->
 <input type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
 <p id="error" class="error" role="alert" hidden></p>
 <div class="form-foot">
-<span class="small">We only use it to invite you to the repo.</span>
+<span class="small">We only use it to send you the GitHub link.</span>
 <button type="button" class="link" data-close>Close</button>
 </div>
 </form>
 
 <div id="done" class="done" role="status" hidden>
 <span class="check"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f9f9f9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
-<span><strong class="brand">You’re on the list.</strong> Your GitHub invite goes to <span id="done-email"></span>.</span>
+<span><strong class="brand">Check your email.</strong> We send the link once to <span id="done-email"></span>. You can also <a href="https://github.com/atitan-Inc/akouo">open the repo now</a>.</span>
 <button type="button" class="link" data-close>Close</button>
 </div>
 </dialog>
@@ -173,7 +176,7 @@ footer{padding-bottom:clamp(14px,2vh,32px)}
       fail(err.message + ' Please try again.')
     } finally {
       submit.disabled = false
-      submit.textContent = 'Request access'
+      submit.textContent = 'Send link'
     }
   })
 })()

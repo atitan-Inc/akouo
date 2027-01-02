@@ -1,6 +1,6 @@
 appId: tech.atitan.akouo
 productName: akouo
-copyright: Copyright © 2026 aTitan
+copyright: Copyright © 2026 aTitan, Inc.
 directories:
   buildResources: resources
   output: dist
