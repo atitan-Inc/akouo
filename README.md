@@ -1,11 +1,19 @@
 # akouo
 
-**Private, local, multilingual voice dictation for your desktop.** Hold a key, speak, let go, and your words are typed wherever your cursor is: email, Slack, docs, the terminal, anything.
+[![Latest release](https://img.shields.io/github/v/release/atitan-Inc/akouo?label=release)](https://github.com/atitan-Inc/akouo/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/atitan-Inc/akouo/total?label=downloads)](https://github.com/atitan-Inc/akouo/releases)
+[![Build](https://github.com/atitan-Inc/akouo/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/atitan-Inc/akouo/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/github/license/atitan-Inc/akouo)](LICENSE)
+![Mac, Windows and Linux](https://img.shields.io/badge/platform-Mac%20%7C%20Windows%20%7C%20Linux-1b1b1b)
 
-akouo is aTitan's private voice dictation app. By default nothing leaves your computer: your speech is turned into text by a model running on your own machine.
+**Speak, mouth, sign or point.** Use your computer with your voice, lips and hands. Talk, mouth the words silently or make your own signs, and the text is typed wherever your cursor is: email, Slack, docs, the terminal, anything. On a Mac, your hands can be the mouse too.
+
+akouo is made by aTitan. Speech and hand tracking run on your own computer. Silent dictation is the exception: it sends a short clip to the AI service you connect.
 
 - **Dictate anywhere.** Hold **fn, control, option or cmd** (or any key you pick) to talk, or press **Ctrl/⌘ + Shift + Space** to start and stop hands-free. **Esc** cancels.
+- **Dictate silently.** Mouth the words without a sound and akouo reads your lips with the camera, using OpenAI and your own API key.
 - **Type by signing.** Teach akouo your own signs for words and phrases, and fingerspell the rest. Camera pictures and hand movements never leave this computer. The text is handled like any other dictation. It is not sign language translation.
+- **Use your hands as the mouse (Mac).** Point to move, pinch to click, tilt your thumb to scroll. Other gestures start dictation, switch desktops, move windows, open apps or press any keys, and you can change what each one does. Teach it your hands in about two minutes. Camera pictures never leave this computer.
 - **99 languages supported.** Works best in widely spoken languages; larger speech models do better in the rest. Auto-detects what you're speaking, or pin a language. Optionally translate into English (offline) or into any language (with AI cleanup).
 - **Clean text, not raw transcripts.** Fillers ("um", "euh", "えーと"…) are removed, spacing and capitals fixed. Say "new line" or "new paragraph". Turn on AI cleanup to fix grammar, drop false starts and format lists.
 - **Your choice of AI.** Apple Intelligence on your Mac, open-source models on your own computer (Qwen, Llama, Gemma, Mistral, DeepSeek via Ollama or LM Studio), or Claude, ChatGPT, Gemini, Grok, Perplexity, Mistral, DeepSeek, Groq and OpenRouter with your own API key. Keys are stored in your system keychain.
