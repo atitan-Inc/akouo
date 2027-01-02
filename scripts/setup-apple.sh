@@ -14,3 +14,6 @@ fi
 
 # The fn (🌐) key helper for hold-to-talk. Works on any recent macOS.
 swiftc -O "$ROOT/native/fn-key/main.swift" -o "$ROOT/bin/akouo-keys" && echo "✓ fn key helper ready"
+
+# The hand mouse helper: tracks hands and moves the cursor. Needs macOS 14.
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" "$ROOT"/native/hand-mouse/*.swift -o "$ROOT/bin/akouo-hands" && echo "✓ hand mouse helper ready"
