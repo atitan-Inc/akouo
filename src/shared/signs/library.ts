@@ -6,6 +6,7 @@ import type { Settings } from '../types'
 import { FEATURES, STEPS } from './features'
 import { tooClose } from './match'
 import type { Example, Library, Sign } from './types'
+import { modifierChord } from '../chord'
 
 export const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'
 export const MOVING_LETTERS = ['j', 'z'] // made with a movement; every other letter is held still
@@ -199,14 +200,23 @@ export function serializeLibrary(lib: Library): string {
   return JSON.stringify({ ...lib, signs })
 }
 
-type Shortcuts = Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'>
+type Shortcuts = Pick<Settings, 'toggleHotkey' | 'silent' | 'signing'> & { hands?: Pick<Settings['hands'], 'hotkey'> }
+
+/** The same keys, however the modifiers are ordered. */
+export const sameShortcut = (a: string, b: string): boolean => (modifierChord(a) ?? a) === (modifierChord(b) ?? b)
 
 /** Whether akouo already uses this shortcut for voice or silent dictation. */
-export function usedForDictation(hotkey: string, { toggleHotkey, silent }: Omit<Shortcuts, 'signing'>): boolean {
-  return hotkey === toggleHotkey || hotkey === silent.hotkey
+export function usedForDictation(hotkey: string, { toggleHotkey, silent }: Pick<Shortcuts, 'toggleHotkey' | 'silent'>): boolean {
+  return sameShortcut(hotkey, toggleHotkey) || sameShortcut(hotkey, silent.hotkey)
 }
 
 /** Whether the signing shortcut can be registered without taking over another of akouo's. */
-export function signingShortcutUsable({ signing, ...others }: Shortcuts): boolean {
-  return signing.enabled && !!signing.hotkey && !usedForDictation(signing.hotkey, others)
+export function signingShortcutUsable({ signing, hands, ...others }: Shortcuts): boolean {
+  return signing.enabled && !!signing.hotkey && !usedForDictation(signing.hotkey, others) && !sameShortcut(signing.hotkey, hands?.hotkey ?? '')
+}
+
+/** The same for the hand mouse shortcut, which works whether hand mouse is on or off. */
+export function handsShortcutUsable({ signing, hands, ...others }: Shortcuts): boolean {
+  const hotkey = hands?.hotkey
+  return !!hotkey && !usedForDictation(hotkey, others) && !sameShortcut(hotkey, signing.hotkey)
 }

@@ -4,6 +4,12 @@ type Partial = { [K in StringKey]?: string }
 
 // Translations of the most-used strings. Missing keys fall back to English.
 export const es: Partial = {
+  'sign.shortcut': 'Atajo',
+  'sign.shortcutClash': 'akouo ya usa este atajo para otra cosa. Elige otro.',
+  'set.shortcutFailed': 'Ese atajo lo usa otra app. Prueba otro.',
+  'set.shortcutNeedsAccess': 'Un atajo hecho solo con ⌘, ⌃, ⌥ y ⇧ necesita permiso de Accesibilidad. Permite akouo en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.',
+  'hands.shortcutHint': 'Púlsalo una vez para activar el ratón con las manos y otra vez para desactivarlo.',
+  'hands.shortcutRemove': 'Quitar atajo',
   'nav.home': 'Inicio', 'nav.history': 'Historial', 'nav.dictionary': 'Diccionario', 'nav.models': 'Modelos',
   'nav.connections': 'Conexiones', 'nav.settings': 'Ajustes', 'tagline': 'Habla en cualquier lugar. Privado por defecto.',
   'state.idle': 'Listo', 'state.recording': 'Escuchando…', 'state.transcribing': 'Transcribiendo…', 'state.cleaning': 'Puliendo…',
@@ -118,6 +124,12 @@ export const es: Partial = {
 }
 
 export const fr: Partial = {
+  'sign.shortcut': 'Raccourci',
+  'sign.shortcutClash': 'akouo utilise déjà ce raccourci pour autre chose. Choisissez-en un autre.',
+  'set.shortcutFailed': 'Ce raccourci est pris par une autre application. Essayez-en un autre.',
+  'set.shortcutNeedsAccess': 'Un raccourci composé uniquement de ⌘, ⌃, ⌥ et ⇧ nécessite l’autorisation Accessibilité. Autorisez akouo dans Réglages Système → Confidentialité et sécurité → Accessibilité.',
+  'hands.shortcutHint': 'Appuyez une fois pour activer la souris gestuelle et encore une fois pour la désactiver.',
+  'hands.shortcutRemove': 'Supprimer le raccourci',
   'nav.home': 'Accueil', 'nav.history': 'Historique', 'nav.dictionary': 'Dictionnaire', 'nav.models': 'Modèles',
   'nav.connections': 'Connexions', 'nav.settings': 'Réglages', 'tagline': 'Parlez partout. Privé par défaut.',
   'state.idle': 'Prêt', 'state.recording': 'À l’écoute…', 'state.transcribing': 'Transcription…', 'state.cleaning': 'Finition…',
@@ -232,6 +244,12 @@ export const fr: Partial = {
 }
 
 export const de: Partial = {
+  'sign.shortcut': 'Tastenkürzel',
+  'sign.shortcutClash': 'akouo verwendet dieses Tastenkürzel bereits für etwas anderes. Wähle ein anderes.',
+  'set.shortcutFailed': 'Dieses Tastenkürzel ist von einer anderen App belegt. Versuche ein anderes.',
+  'set.shortcutNeedsAccess': 'Ein Tastenkürzel nur aus ⌘, ⌃, ⌥ und ⇧ braucht die Berechtigung für Bedienungshilfen. Erlaube akouo unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.',
+  'hands.shortcutHint': 'Einmal drücken, um die Handmaus einzuschalten, und noch einmal, um sie auszuschalten.',
+  'hands.shortcutRemove': 'Tastenkürzel entfernen',
   'nav.home': 'Start', 'nav.history': 'Verlauf', 'nav.dictionary': 'Wörterbuch', 'nav.models': 'Modelle',
   'nav.connections': 'Verbindungen', 'nav.settings': 'Einstellungen', 'tagline': 'Überall sprechen. Standardmäßig privat.',
   'state.idle': 'Bereit', 'state.recording': 'Hört zu…', 'state.transcribing': 'Transkribiert…', 'state.cleaning': 'Feinschliff…',
@@ -346,6 +364,12 @@ export const de: Partial = {
 }
 
 export const pt: Partial = {
+  'sign.shortcut': 'Atalho',
+  'sign.shortcutClash': 'O akouo já usa este atalho para outra coisa. Escolha outro.',
+  'set.shortcutFailed': 'Esse atalho está em uso por outro app. Tente outro.',
+  'set.shortcutNeedsAccess': 'Um atalho feito só com ⌘, ⌃, ⌥ e ⇧ precisa da permissão de Acessibilidade. Permita o akouo em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade.',
+  'hands.shortcutHint': 'Pressione uma vez para ligar o mouse com as mãos e de novo para desligar.',
+  'hands.shortcutRemove': 'Remover atalho',
   'nav.home': 'Início', 'nav.history': 'Histórico', 'nav.dictionary': 'Dicionário', 'nav.models': 'Modelos',
   'nav.connections': 'Conexões', 'nav.settings': 'Configurações', 'tagline': 'Fale em qualquer lugar. Privado por padrão.',
   'state.idle': 'Pronto', 'state.recording': 'Ouvindo…', 'state.transcribing': 'Transcrevendo…', 'state.cleaning': 'Refinando…',
@@ -460,6 +484,12 @@ export const pt: Partial = {
 }
 
 export const ja: Partial = {
+  'sign.shortcut': 'ショートカット',
+  'sign.shortcutClash': 'このショートカットは akouo の別の機能で使われています。別のものを選んでください。',
+  'set.shortcutFailed': 'このショートカットは別のアプリが使っています。別のものをお試しください。',
+  'set.shortcutNeedsAccess': '⌘、⌃、⌥、⇧ だけのショートカットにはアクセシビリティの許可が必要です。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」で akouo を許可してください。',
+  'hands.shortcutHint': '一度押すとハンドマウスがオンになり、もう一度押すとオフになります。',
+  'hands.shortcutRemove': 'ショートカットを削除',
   'nav.home': 'ホーム', 'nav.history': '履歴', 'nav.dictionary': '辞書', 'nav.models': 'モデル',
   'nav.connections': '接続', 'nav.settings': '設定', 'tagline': 'どこでも話せる。標準でプライベート。',
   'state.idle': '準備完了', 'state.recording': '聞き取り中…', 'state.transcribing': '文字起こし中…', 'state.cleaning': '仕上げ中…',
@@ -574,6 +604,12 @@ export const ja: Partial = {
 }
 
 export const zh: Partial = {
+  'sign.shortcut': '快捷键',
+  'sign.shortcutClash': 'akouo 的其他功能已在使用此快捷键。请换一个。',
+  'set.shortcutFailed': '此快捷键已被其他应用占用。请换一个。',
+  'set.shortcutNeedsAccess': '仅由 ⌘、⌃、⌥、⇧ 组成的快捷键需要“辅助功能”权限。请在“系统设置”→“隐私与安全性”→“辅助功能”中允许 akouo。',
+  'hands.shortcutHint': '按一次开启手势鼠标，再按一次关闭。',
+  'hands.shortcutRemove': '移除快捷键',
   'nav.home': '首页', 'nav.history': '历史', 'nav.dictionary': '词典', 'nav.models': '模型',
   'nav.connections': '连接', 'nav.settings': '设置', 'tagline': '随处说话，默认私密。',
   'state.idle': '就绪', 'state.recording': '正在聆听…', 'state.transcribing': '正在转写…', 'state.cleaning': '正在润色…',

@@ -339,6 +339,7 @@ select {
 .shortcut-field { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .shortcut.listening { box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 12%, transparent); }
 .field-hint { font-size: 12px; color: var(--text-2); }
+.shortcut-field + .link { margin-left: 12px; white-space: nowrap; }
 .link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer; }
 @container (max-width: 520px) { .key-picker { justify-content: flex-start; } .shortcut-field { align-items: flex-start; } }
 

@@ -12,6 +12,7 @@ import {
   lettersToSetUp,
   removeSign,
   renameSign,
+  sameShortcut,
   teachState,
   upsertSign,
   usedForDictation
@@ -25,7 +26,7 @@ import { useApp } from '../state'
 import { ExampleCapture, SignCamera, problemKey } from '../signs/reader'
 import { Group, Section } from '../pages/Settings'
 import { CameraSelect } from './CameraSelect'
-import { ShortcutInput } from './KeyInputs'
+import { ShortcutInput, shortcutProblem } from './KeyInputs'
 import { Notice, Row, Toggle } from './ui'
 
 const TRACE_MS = 10_000
@@ -423,8 +424,10 @@ export function SigningSection() {
   const enabled = s.signing.enabled
 
   useEffect(() => {
-    window.akouo.app.signingShortcutOk().then(setShortcutOk)
-  }, [enabled, s.signing.hotkey, s.toggleHotkey, s.silent.hotkey])
+    const check = () => void window.akouo.app.signingShortcutOk().then(setShortcutOk)
+    check()
+    return window.akouo.engine.onHotkeys(check) // such as once Accessibility is allowed
+  }, [enabled, s.signing.hotkey, s.toggleHotkey, s.silent.hotkey, s.hands.hotkey])
 
   // Closing akouo's window only hides it. Where the system says the page is hidden, close the
   // panel, which turns the camera off.
@@ -453,12 +456,13 @@ export function SigningSection() {
 
   const setSigning = (patch: Partial<typeof s.signing>) => update({ signing: { ...s.signing, ...patch } })
   const setShortcut = async (hotkey: string) => {
-    if (usedForDictation(hotkey, s)) return t('sign.shortcutClash')
+    if (usedForDictation(hotkey, s) || sameShortcut(hotkey, s.hands.hotkey)) return t('sign.shortcutClash')
     await setSigning({ hotkey })
     const ok = await window.akouo.app.signingShortcutOk()
     setShortcutOk(ok)
     return ok
   }
+  const clashes = usedForDictation(s.signing.hotkey, s) || sameShortcut(s.signing.hotkey, s.hands.hotkey)
 
   const exportSigns = async () => {
     setArea('move')
@@ -523,9 +527,9 @@ export function SigningSection() {
         <>
           <Group title={t('sign.starting')}>
             <Row label={t('sign.shortcut')} hint={t('sign.shortcutHint')}>
-              <ShortcutInput value={s.signing.hotkey} onChange={setShortcut} />
+              <ShortcutInput chord value={s.signing.hotkey} onChange={setShortcut} />
             </Row>
-            {!shortcutOk && <Notice kind="warn">{t(usedForDictation(s.signing.hotkey, s) ? 'sign.shortcutClash' : 'set.shortcutFailed')}</Notice>}
+            {!shortcutOk && <Notice kind="warn">{t(clashes ? 'sign.shortcutClash' : shortcutProblem(s.signing.hotkey))}</Notice>}
             <Row label={t('sign.camera')}>
               <CameraSelect />
             </Row>

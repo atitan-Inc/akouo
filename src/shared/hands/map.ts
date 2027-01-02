@@ -53,6 +53,7 @@ export interface HandsSettings {
   speed: number // 1 = normal
   snap: boolean // pull the cursor onto nearby buttons and links
   cameraName: string // '' = default camera
+  hotkey: string // turns hand mouse on and off; '' = no shortcut
 }
 
 export const mapFor = (h: HandsSettings): GestureMap => (h.preset === 'custom' ? h.map : preset(h.preset, h.steering))

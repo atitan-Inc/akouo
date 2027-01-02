@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Settings } from '@shared/types'
 import { MODIFIER_KEYS, isModifierChoice } from '@shared/keys'
-import { signingShortcutUsable } from '@shared/signs/library'
+import { handsShortcutUsable, signingShortcutUsable } from '@shared/signs/library'
+import { ChordWatch, MOD_NAMES, MOD_ORDER, modifierChord } from '@shared/chord'
 import { uiohook } from './native'
 import { resourcesBin } from './paths'
 import { binDir } from './store'
@@ -17,6 +18,7 @@ export interface HotkeyHandlers {
   onHoldTap: () => void // the hold key was pressed and let go on its own, with no other key
   onSilent: () => void
   onSigning: () => void
+  onHands: () => void // the hand mouse shortcut
 }
 
 let hookStarted = false
@@ -27,6 +29,10 @@ let pushStarted = false
 let pushTimer: NodeJS.Timeout | null = null
 let registeredSilent: string | null = null
 let registeredSigning: string | null = null
+let registeredHands: string | null = null
+// Shortcuts made of modifier keys alone, which only the keyboard hook can see.
+const chords = new Map<string, () => void>()
+const chordWatch = new ChordWatch()
 let fnHelper: ChildProcess | null = null
 let usingFn = false
 let lastPushStart = 0
@@ -37,11 +43,13 @@ const MODIFIER_DELAY_MS = 300
 
 let otherDuringHold = false
 
-function holdDown() {
+// `partOfShortcut`: the hold key is one key of a modifier shortcut being pressed, so it never dictates.
+function holdDown(partOfShortcut = false) {
   if (pushDown) return
   pushDown = true
   pushStarted = false
-  otherDuringHold = false
+  otherDuringHold = partOfShortcut
+  if (partOfShortcut) return
   const begin = () => {
     pushTimer = null
     pushStarted = true
@@ -75,6 +83,8 @@ function otherKey() {
   } else if (pushStarted && Date.now() - lastPushStart < 1500) {
     // A shortcut pressed right after the modifier: don't keep a half-second of recording.
     handlers?.onPushCancel()
+  } else if (pushStarted) {
+    chordWatch.spoil() // a real dictation, so letting these keys go does nothing else
   }
   pushStarted = false
 }
@@ -125,13 +135,21 @@ export function pushToTalkAvailable(): boolean {
   return !!uiohook()
 }
 
+/** Whether pressing `name` while `held` is down is on the way to one of the modifier shortcuts. */
+function startsChord(held: string[], name: string): boolean {
+  const mod = MOD_NAMES[name]
+  if (!mod || !held.length) return false
+  return [...chords.keys()].some((chord) => [...held, mod].every((m) => chord.split('+').includes(m)))
+}
+
 export interface HotkeyStatus {
   toggleOk: boolean // the start/stop shortcut is registered
   pushOk: boolean // the hold-to-talk key is being listened to
   needsAccessibility: boolean // macOS hasn't allowed akouo to watch the keyboard yet
+  chordsOk: boolean // shortcuts of modifier keys alone are being listened for, or there are none
 }
 
-let status: HotkeyStatus = { toggleOk: false, pushOk: false, needsAccessibility: false }
+let status: HotkeyStatus = { toggleOk: false, pushOk: false, needsAccessibility: false, chordsOk: true }
 let lastSettings: Settings | null = null
 let retryTimer: NodeJS.Timeout | null = null
 let onStatusChange: ((s: HotkeyStatus) => void) | null = null
@@ -143,7 +161,9 @@ export function hotkeyStatus(): HotkeyStatus {
 let silentOk = true
 export const silentShortcutOk = () => silentOk
 let signingOk = true
-export const signingShortcutOk = () => signingOk
+export const signingShortcutOk = () => signingOk && !deaf(registeredSigning)
+let handsOk = true
+export const handsShortcutOk = () => handsOk && !deaf(registeredHands)
 
 export function onHotkeyStatus(cb: (s: HotkeyStatus) => void): void {
   onStatusChange = cb
@@ -154,6 +174,25 @@ export function onHotkeyStatus(cb: (s: HotkeyStatus) => void): void {
 function keyboardAllowed(): boolean {
   if (process.platform !== 'darwin') return true
   return systemPreferences.isTrustedAccessibilityClient(false)
+}
+
+const chordsListening = () => hookStarted && keyboardAllowed()
+const deaf = (accel: string | null) => !!accel && !!modifierChord(accel) && !chordsListening()
+
+// Registers a shortcut with the system, or with the keyboard hook when it is modifier keys alone.
+function register(accel: string, run: () => void): boolean {
+  const chord = modifierChord(accel)
+  if (chord) {
+    chords.set(chord, run)
+    return true
+  }
+  return globalShortcut.register(accel, run)
+}
+
+function unregister(accel: string): void {
+  const chord = modifierChord(accel)
+  if (chord) chords.delete(chord)
+  else globalShortcut.unregister(accel)
 }
 
 function registerSilent(settings: Settings): boolean {
@@ -174,7 +213,7 @@ function registerSilent(settings: Settings): boolean {
 }
 
 function unregisterSigning(): void {
-  if (registeredSigning) globalShortcut.unregister(registeredSigning)
+  if (registeredSigning) unregister(registeredSigning)
   registeredSigning = null
 }
 
@@ -184,12 +223,36 @@ function registerSigning(settings: Settings): boolean {
   if (!settings.signing.enabled) return true
   if (!signingShortcutUsable(settings)) return false
   try {
-    const ok = globalShortcut.register(settings.signing.hotkey, () => {
+    const ok = register(settings.signing.hotkey, () => {
       console.log('[hotkeys] signing shortcut pressed')
       handlers?.onSigning()
     })
     if (ok) registeredSigning = settings.signing.hotkey
     else console.warn('[hotkeys] could not register signing shortcut', settings.signing.hotkey)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function unregisterHands(): void {
+  if (registeredHands) unregister(registeredHands)
+  registeredHands = null
+}
+
+// Registered last, so it gives way to every other shortcut. It works whether hand mouse is on or off.
+function registerHands(settings: Settings): boolean {
+  unregisterHands()
+  const { hotkey } = settings.hands
+  if (!hotkey) return true
+  if (!handsShortcutUsable(settings)) return false
+  try {
+    const ok = register(hotkey, () => {
+      console.log('[hotkeys] hand mouse shortcut pressed')
+      handlers?.onHands()
+    })
+    if (ok) registeredHands = hotkey
+    else console.warn('[hotkeys] could not register hand mouse shortcut', hotkey)
     return ok
   } catch {
     return false
@@ -252,13 +315,19 @@ function ensureHook(): boolean {
   keyName = (code) => names.get(code) ?? null
   hook.uIOhook.on('keydown', (e) => {
     if (capture) return onCaptureKey(e)
-    if (pushCodes.has(e.keycode)) holdDown()
+    const name = keyName(e.keycode) ?? ''
+    const held = chordWatch.held()
+    chordWatch.down(name)
+    if (pushCodes.has(e.keycode)) holdDown(startsChord(held, name))
     else otherKey()
   })
   hook.uIOhook.on('keyup', (e) => {
     if (capture) return onCaptureKeyUp(e)
     if (pushCodes.has(e.keycode)) holdUp()
+    const chord = chordWatch.up(keyName(e.keycode) ?? '')
+    if (chord) chords.get(chord)?.()
   })
+  hook.uIOhook.on('mousedown', () => chordWatch.spoil()) // a click with these keys is something else
   try {
     hook.uIOhook.start()
     hookStarted = true
@@ -272,7 +341,8 @@ function ensureHook(): boolean {
 // Done with the keyboard hook rather than the window, so it sees exactly the keys pressed, whatever
 // has focus and whatever the system menus do with them. Only one recording runs at a time.
 // 'keys' is for a gesture: any keys at all, single ones, Escape and modifiers alone too.
-export type CaptureKind = 'shortcut' | 'holdKey' | 'keys'
+// 'chord' is a shortcut that may also be two or more modifier keys alone.
+export type CaptureKind = 'shortcut' | 'holdKey' | 'keys' | 'chord'
 export type CaptureEvent =
   | { id: number; held: string[] } // modifiers held so far
   | { id: number; done: string } // the finished shortcut or hold key
@@ -282,12 +352,6 @@ export type CaptureEvent =
 let keyName: (code: number) => string | null = () => null
 let capture: { id: number; kind: CaptureKind; send: (e: CaptureEvent) => void; mods: Set<string> } | null = null
 let captureSeq = 0
-
-const MOD_NAMES: Record<string, string> = {
-  Meta: 'Command', MetaRight: 'Command', Ctrl: 'Control', CtrlRight: 'Control',
-  Alt: 'Alt', AltRight: 'Alt', Shift: 'Shift', ShiftRight: 'Shift'
-}
-const MOD_ORDER = ['Command', 'Control', 'Alt', 'Shift']
 
 // Keyboard hook names -> Electron accelerator key names.
 export function acceleratorKey(name: string): string | null {
@@ -347,6 +411,10 @@ function onCaptureKeyUp(e: { keycode: number }) {
   const mod = MOD_NAMES[keyName(e.keycode) ?? '']
   if (mod) {
     if (capture.kind === 'keys' && capture.mods.has(mod)) return finishCapture({ done: heldMods().join('+') })
+    if (capture.kind === 'chord' && capture.mods.has(mod) && capture.mods.size > 1) {
+      const mac = process.platform === 'darwin'
+      return finishCapture({ done: heldMods().map((m) => (!mac && m === 'Command' ? 'Super' : m)).join('+') })
+    }
     // Left and right count as one, so only drop it if neither side is still down: simplest is to drop it.
     capture.mods.delete(mod)
     capture.send({ id: capture.id, held: heldMods() })
@@ -372,6 +440,9 @@ export function startCapture(kind: CaptureKind, send: (e: CaptureEvent) => void)
   registeredToggle = null
   registeredSilent = null
   registeredSigning = null
+  registeredHands = null
+  chords.clear()
+  chordWatch.reset()
   capture = { id: ++captureSeq, kind, send, mods: new Set() }
   if (kind === 'holdKey' && process.platform === 'darwin') startFn() // so fn can be picked
   return capture.id
@@ -398,8 +469,10 @@ function scheduleRetry() {
     const wantPush = lastSettings.recordingMode !== 'toggle' && !!uiohook()
     const toggleOk = status.toggleOk || !wantToggle ? status.toggleOk : registerToggle(lastSettings)
     const pushOk = status.pushOk || !wantPush ? status.pushOk : startPushToTalk(lastSettings)
-    setStatus({ toggleOk, pushOk, needsAccessibility: wantPush && !keyboardAllowed() })
-    if ((toggleOk || !wantToggle) && (pushOk || !wantPush)) {
+    if (chords.size) ensureHook()
+    const chordsOk = !chords.size || chordsListening()
+    setStatus({ toggleOk, pushOk, needsAccessibility: wantPush && !keyboardAllowed(), chordsOk })
+    if ((toggleOk || !wantToggle) && (pushOk || !wantPush) && (chordsOk || !uiohook())) {
       clearInterval(retryTimer!)
       retryTimer = null
     }
@@ -410,13 +483,16 @@ export function applyHotkeys(settings: Settings, h: HotkeyHandlers): HotkeyStatu
   handlers = h
   lastSettings = settings
   unregisterSigning() // free its keys in case voice or silent dictation now uses them
+  unregisterHands()
   silentOk = registerSilent(settings)
   const toggleOk = registerToggle(settings)
   signingOk = registerSigning(settings)
+  handsOk = registerHands(settings)
   const pushOk = startPushToTalk(settings)
   const wantPush = settings.recordingMode !== 'toggle' && !!uiohook()
-  setStatus({ toggleOk, pushOk, needsAccessibility: wantPush && !keyboardAllowed() })
-  if (!toggleOk || (wantPush && !pushOk)) scheduleRetry()
+  const chordsOk = !chords.size || chordsListening() // the hook is started just above
+  setStatus({ toggleOk, pushOk, needsAccessibility: wantPush && !keyboardAllowed(), chordsOk })
+  if (!toggleOk || (wantPush && !pushOk) || (!chordsOk && uiohook())) scheduleRetry()
   return status
 }
 
