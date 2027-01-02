@@ -291,10 +291,10 @@ describe('the state forced for screenshots (AKOUO_TEST_UPDATE_STATE)', () => {
 
 describe('the release page', () => {
   it('is the page of that version on GitHub', () => {
-    expect(releaseUrl('0.3.0')).toBe('https://github.com/caydencolasse/akouo/releases/tag/v0.3.0')
+    expect(releaseUrl('0.3.0')).toBe('https://github.com/atitan-Inc/akouo/releases/tag/v0.3.0')
   })
   it('is the newest release when the version is not known', () => {
-    expect(releaseUrl(undefined)).toBe('https://github.com/caydencolasse/akouo/releases/latest')
-    expect(releaseUrl('../../evil')).toBe('https://github.com/caydencolasse/akouo/releases/latest')
+    expect(releaseUrl(undefined)).toBe('https://github.com/atitan-Inc/akouo/releases/latest')
+    expect(releaseUrl('../../evil')).toBe('https://github.com/atitan-Inc/akouo/releases/latest')
   })
 })

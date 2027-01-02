@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # The downloadable app has plan limits; copies built from source don't.
 env:
@@ -150,12 +150,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: akouo-mac
-          path: dist/*.dmg
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          fail_on_unmatched_files: true
-          files: |
+          if-no-files-found: error
+          path: |
             dist/akouo-mac-apple-silicon.dmg
             dist/akouo-mac-apple-silicon.zip
             dist/akouo-mac-apple-silicon.zip.blockmap
@@ -199,12 +195,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: akouo-windows
-          path: dist/*.exe
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          fail_on_unmatched_files: true
-          files: |
+          if-no-files-found: error
+          path: |
             dist/akouo-windows-setup.exe
             dist/akouo-windows-setup.exe.blockmap
             dist/latest.yml
+
+  # Only once both are built, and all files at once: the website and the app's updater always look at
+  # the newest release, so one with only a Mac or only a Windows build would break the other.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

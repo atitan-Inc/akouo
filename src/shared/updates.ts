@@ -34,7 +34,7 @@ export type RestartAnswer = { ok: true } | { ok: false; reason: RestartRefusal }
 
 const KINDS: UpdateKind[] = ['idle', 'checking', 'none', 'available', 'downloading', 'ready', 'notify-only', 'error']
 
-const RELEASES = 'https://github.com/caydencolasse/akouo/releases'
+const RELEASES = 'https://github.com/atitan-Inc/akouo/releases'
 // Where a copy that cannot install updates sends you for the new version.
 export const DOWNLOAD_URL = 'https://www.akouo.ai/'
 

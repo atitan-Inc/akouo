@@ -1,0 +1,41 @@
+# The website (site/) on Vercel, built by Cloud Build the way atitan-site and connectR web are.
+# Vercel builds nothing from Git itself: site/vercel.json sets git.deploymentEnabled to false.
+#
+# Triggers (atitanmaster, made by atitan-Inc/atitan-gcp infra/ci/setup-akouo-site-triggers.sh), only
+# when the website changes:
+#   akouo-site-preview : pull request to main, once an owner or collaborator comments /gcbrun
+#   akouo-site-deploy  : push to main, which puts the site live
+#
+# This repository is public. Before commenting /gcbrun on someone else's pull request, read what it
+# changes here and in ci/: that code runs with the tokens below.
+
+serviceAccount: projects/atitanmaster/serviceAccounts/cicd-deployer-sa@atitanmaster.iam.gserviceaccount.com
+
+steps:
+  - id: vercel-flow
+    name: 'node:22'
+    entrypoint: 'bash'
+    args: ['ci/cloudbuild-vercel.sh']
+    secretEnv: ['GITHUB_TOKEN', 'VERCEL_TOKEN', 'VERCEL_ORG_ID', 'VERCEL_PROJECT_ID']
+    env:
+      - 'CB_REPO=atitan-Inc/akouo'
+      - 'CB_BUILD_LOG_URL=https://console.cloud.google.com/cloud-build/builds;region=$LOCATION/$BUILD_ID?project=$PROJECT_ID'
+      - 'CB_PR_NUMBER=${_PR_NUMBER}'
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/atitanmaster/secrets/github-ci-pat/versions/latest
+      env: GITHUB_TOKEN
+    - versionName: projects/atitanmaster/secrets/vercel-ci-token-akouo/versions/latest
+      env: VERCEL_TOKEN
+    - versionName: projects/atitanmaster/secrets/vercel-org-id/versions/latest
+      env: VERCEL_ORG_ID
+    - versionName: projects/atitanmaster/secrets/vercel-project-id-akouo/versions/latest
+      env: VERCEL_PROJECT_ID
+
+timeout: 900s
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # _PR_NUMBER only exists for pull requests.
+  substitution_option: ALLOW_LOOSE

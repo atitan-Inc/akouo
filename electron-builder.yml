@@ -23,7 +23,7 @@ npmRebuild: false
 # .blockmap files); the GitHub workflow attaches them to a release, on a version tag only.
 publish:
   provider: github
-  owner: caydencolasse
+  owner: atitan-Inc
   repo: akouo
 asarUnpack:
   - "**/node_modules/uiohook-napi/**"

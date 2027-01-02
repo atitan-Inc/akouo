@@ -17,8 +17,8 @@ akouo is aTitan's private voice dictation app. By default nothing leaves your co
 
 ## Download
 
-- **Mac (Apple silicon):** [akouo-mac-apple-silicon.dmg](https://github.com/caydencolasse/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
-- **Windows:** [akouo-windows-setup.exe](https://github.com/caydencolasse/akouo/releases/latest/download/akouo-windows-setup.exe)
+- **Mac (Apple silicon):** [akouo-mac-apple-silicon.dmg](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-mac-apple-silicon.dmg)
+- **Windows:** [akouo-windows-setup.exe](https://github.com/atitan-Inc/akouo/releases/latest/download/akouo-windows-setup.exe)
 
 The installers aren't signed by Apple or Microsoft yet. On a Mac, the first time you open akouo, allow it in System Settings → Privacy & Security; on Windows, choose More info → Run anyway.
 
@@ -44,14 +44,14 @@ Your dictations, audio, history and summaries stay on your computer. In the down
 
 akouo can run an MCP server on your computer, so AI tools such as Claude, Claude Code and Cursor can read your daily summaries and search what you dictated. Turn it on in Settings → MCP and copy the setup for your app. It listens on `127.0.0.1` only and needs the access key shown there.
 
-Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel.
+Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun` on a pull request builds a preview. To release the app, set the version in `package.json`, merge, and push a matching tag such as `v0.3.0`; it is published only if both the Mac and Windows builds pass.
 
 ## Quick start (from source)
 
 You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
-git clone https://github.com/caydencolasse/akouo.git
+git clone https://github.com/atitan-Inc/akouo.git
 cd akouo
 npm install
 npm run dev
