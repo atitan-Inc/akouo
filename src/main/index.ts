@@ -1,7 +1,7 @@
 import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } from 'electron'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join, parse } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { HistoryEntry, KeyName, PracticeResult, Settings, StatusEvent } from '@shared/types'
 import { practicePool, wordsWrong } from '@shared/practice'
@@ -50,6 +50,7 @@ app.commandLine.appendSwitch('enable-experimental-web-platform-features')
 
 let mainWindow: BrowserWindow | null = null
 let overlay: BrowserWindow | null = null
+let trackerWindow: BrowserWindow | null = null // finds the hands on Windows; never shown
 let handsWindow: BrowserWindow | null = null // dots and outline, over the whole screen the cursor is on
 let tray: Tray | null = null
 let hideTimer: NodeJS.Timeout | null = null
@@ -58,7 +59,7 @@ let quitting = false
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 const preload = join(__dirname, '../preload/index.js')
 
-function loadPage(win: BrowserWindow, page: 'index' | 'overlay' | 'hands') {
+function loadPage(win: BrowserWindow, page: 'index' | 'overlay' | 'hands' | 'tracker') {
   if (isDev) win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/${page}.html`)
   else win.loadFile(join(__dirname, `../renderer/${page}.html`))
 }
@@ -126,6 +127,12 @@ function createOverlay() {
 function showHands(view: HandsView | null) {
   if (handsWindow?.isDestroyed()) return // akouo is quitting
   if (!view) return handsWindow?.hide()
+  if (process.platform === 'win32') {
+    // The helper works in real pixels, and Electron in scaled ones.
+    const at = screen.screenToDipPoint({ x: view.cursor[0], y: view.cursor[1] })
+    const t = view.target && screen.screenToDipRect(null, { x: view.target[0], y: view.target[1], width: view.target[2], height: view.target[3] })
+    view = { ...view, cursor: [at.x, at.y], target: t && [t.x, t.y, t.width, t.height] }
+  }
   const { bounds } = screen.getDisplayNearestPoint({ x: Math.round(view.cursor[0]), y: Math.round(view.cursor[1]) })
   if (!handsWindow) {
     handsWindow = new BrowserWindow({
@@ -165,8 +172,22 @@ function showMain() {
 }
 
 // ---------- Hand mouse ----------
+const HANDS_HELPER = { darwin: 'akouo-hands', win32: 'akouo-hands.exe' }[process.platform as string]
+
+let wantedCamera: string | null = null
+function trackHands(camera: string | null) {
+  wantedCamera = camera
+  if (trackerWindow && !trackerWindow.isDestroyed()) return trackerWindow.webContents.send('hands:camera', camera)
+  if (camera === null || quitting) return
+  trackerWindow = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: false, contextIsolation: true, backgroundThrottling: false } })
+  // Anything sent before this is lost, so it is told again.
+  trackerWindow.webContents.once('did-finish-load', () => trackHands(wantedCamera))
+  loadPage(trackerWindow, 'tracker')
+}
+
 const hands = new HandMouse({
-  helper: () => (process.platform === 'darwin' ? ([join(resourcesBin(), 'akouo-hands'), join(binDir(), 'akouo-hands')].find((p) => existsSync(p)) ?? null) : null),
+  helper: () => (HANDS_HELPER && [join(resourcesBin(), HANDS_HELPER), join(binDir(), HANDS_HELPER)].find((p) => existsSync(p))) || null,
+  track: process.platform === 'win32' ? trackHands : undefined,
   file: () => join(dataDir(), 'hands.json'),
   prepareCamera,
   onStatus: (s) => broadcast('hands:status', s),
@@ -177,7 +198,7 @@ const hands = new HandMouse({
     else dictation.cancel()
     return dictation.current === 'recording'
   },
-  openApp: (path) => void (path.endsWith('.app') && shell.openPath(path)),
+  openApp: (path) => void (/\.(app|exe|lnk)$/i.test(path) && shell.openPath(path)),
   onView: showHands
 })
 
@@ -473,9 +494,12 @@ function registerIpc() {
   ipcMain.handle('hands:status', () => hands.status())
   ipcMain.handle('hands:watch', (_e, how: HandsWatch) => watchHands(['train', 'look', 'pause'].includes(how) ? how : 'off'))
   ipcMain.handle('hands:pickApp', async () => {
-    const r = await dialog.showOpenDialog({ defaultPath: '/Applications', properties: ['openFile'], filters: [{ name: 'Apps', extensions: ['app'] }] })
-    return r.canceled ? null : { path: r.filePaths[0], name: basename(r.filePaths[0], '.app') }
+    const windows = process.platform === 'win32'
+    const defaultPath = windows ? join(process.env.ProgramData ?? 'C:\\ProgramData', 'Microsoft\\Windows\\Start Menu\\Programs') : '/Applications'
+    const r = await dialog.showOpenDialog({ defaultPath, properties: ['openFile'], filters: [{ name: 'Apps', extensions: windows ? ['lnk', 'exe'] : ['app'] }] })
+    return r.canceled ? null : { path: r.filePaths[0], name: parse(r.filePaths[0]).name }
   })
+  ipcMain.on('hands:seen', (e, what) => e.sender === trackerWindow?.webContents && hands.hear(what))
   ipcMain.handle('hands:desktopKeys', desktopKeysOn)
   ipcMain.handle('hands:saveTraining', (_e, samples: unknown) => hands.saveTraining(samples))
   ipcMain.handle('dictation:cancel', () => dictation.cancel())

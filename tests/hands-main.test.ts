@@ -40,8 +40,9 @@ let allowed = true
 let canRecord = true
 let said: string[] = []
 const settled = () => new Promise((r) => setTimeout(r, 0))
-function make() {
+function make(track?: (camera: string | null) => void) {
   return new HandMouse({
+    track,
     helper: () => '/helper', file: () => file, prepareCamera: async () => allowed,
     onStatus: () => {}, onFrame: (f) => frames.push(f), onView: (v) => views.push(v),
     openApp: (path) => said.push(path),
@@ -95,6 +96,24 @@ describe('hand mouse in the background', () => {
     show(700, right(0.5), makeHand({ ...PINCH, side: 'left', at: [1.3, 0.7] }))
     expect(buttons()).toEqual([{ button: 'left', down: true }])
     expect(views.at(-1)!.doing).toBe('press')
+  })
+
+  it('takes hands from a hidden window where the helper does not find them', async () => {
+    writeFileSync(file, JSON.stringify({ version: 2, taught: { right: SAMPLES } }))
+    const cameras: (string | null)[] = []
+    const mouse = make((camera) => cameras.push(camera))
+    mouse.apply({ ...ON, cameraName: 'Desk camera' })
+    await settled()
+    expect(cameras).toEqual(['Desk camera'])
+    for (const end = t + 700; t < end; t += 1000 / 30) mouse.hear({ t, hands: [makeHand({ ...POINT, at: [0.6, 0.7] })] })
+    expect(helper().got.at(-1)!.pointing).toBe(true)
+    mouse.hear({ error: 'no camera' })
+    expect(mouse.status().error).toBe('camera')
+    mouse.setCameraBusy(true)
+    mouse.setCameraBusy(false)
+    await settled()
+    mouse.stop()
+    expect(cameras).toEqual(['Desk camera', null, 'Desk camera', null])
   })
 
   it('lets go and gives up the camera while signing has it', async () => {

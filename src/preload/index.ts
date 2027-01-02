@@ -88,7 +88,10 @@ const api = {
     // Whether macOS's own shortcuts for changing desktop are on.
     desktopKeys: (): Promise<boolean> => ipcRenderer.invoke('hands:desktopKeys'),
     saveTraining: (taught: Taught): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', taught),
-    onView: (cb: (v: HandsView | null) => void) => on('hands:view', cb)
+    onView: (cb: (v: HandsView | null) => void) => on('hands:view', cb),
+    // For the hidden window that finds hands on Windows: which camera to use, or null for none.
+    onCamera: (cb: (name: string | null) => void) => on('hands:camera', cb),
+    seen: (what: Frame | { error: string }): void => ipcRenderer.send('hands:seen', what)
   },
   signs: {
     // `problem` is something to tell the person about their signs file, in plain words.

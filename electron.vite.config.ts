@@ -19,7 +19,8 @@ export default defineConfig({
         input: {
           index: resolve('src/renderer/index.html'),
           overlay: resolve('src/renderer/overlay.html'),
-          hands: resolve('src/renderer/hands.html')
+          hands: resolve('src/renderer/hands.html'),
+          tracker: resolve('src/renderer/tracker.html')
         }
       }
     }
