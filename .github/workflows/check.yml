@@ -5,7 +5,8 @@ name: Checks
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['site/**']
+    # The website has its own preview, but the app also uses its animated hand.
+    paths: ['**', '!site/**', 'site/assets/hand.*']
 
 permissions:
   contents: read

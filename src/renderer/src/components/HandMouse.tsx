@@ -8,6 +8,7 @@ import { Group, Section } from '../pages/Settings'
 import { shortcutLabel, useApp } from '../state'
 import { usedForDictation } from '@shared/signs/library'
 import { ShortcutInput } from './KeyInputs'
+import { GestureHand, effectOf, labelOf } from './GestureHand'
 import { HandTraining } from './HandTraining'
 import { Notice, Row, Select, Toggle } from './ui'
 
@@ -180,6 +181,7 @@ function GestureRow({ binding: b, on, open, onOpen, taught, onChange }: { bindin
   return (
     <>
       <button className={`hands-gesture ${on ? 'on' : ''} ${action.kind === 'none' ? 'unset' : ''}`} aria-expanded={open} onClick={onOpen}>
+        <GestureHand gesture={gesture} side={b.hand === 'left' ? 'left' : 'right'} back={b.facing === 'back'} icon />
         <span>{t(`hands.gesture.${gesture}` as StringKey)}{b.facing && `, ${t(`hands.${b.facing}`)}`}</span>
         <b>{action.kind === 'none' ? nothing : label(action)}</b>
       </button>
@@ -205,8 +207,10 @@ function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Bin
   const waits = action.kind !== 'none' && action.kind !== 'move' && !(action.kind === 'scroll' && gesture === 'twoFingers') && canHold(gesture)
   const seconds = holdFor(b) / 1000
   const firmness = b.firmness ?? 1
+  const side = b.hand === 'left' ? 'left' : 'right'
   return (
     <div className="hands-editor">
+      <GestureHand gesture={gesture} side={side} back={b.facing === 'back'} effect={effectOf(b)} label={labelOf(action, label(action))} />
       <label>
         {t('hands.action')}
         <Select
@@ -274,7 +278,15 @@ function GestureEditor({ binding: b, nothing, taught, onChange }: { binding: Bin
         </label>
       )}
       {action.kind === 'window' && <p className="muted small">{t('hands.windowHint')}</p>}
-      {action.kind === 'dictate' && !action.hold && <p className="muted small">{t('hands.dictateHint')}</p>}
+      {action.kind === 'dictate' && !action.hold && (
+        <>
+          <div className="hands-after">
+            <figure><GestureHand gesture="fist" effect="finish" side={side} /><figcaption>{t('hands.finish')}</figcaption></figure>
+            <figure><GestureHand gesture="wave" side={side} /><figcaption>{t('hands.wave')}</figcaption></figure>
+          </div>
+          <p className="muted small">{t('hands.dictateHint')}</p>
+        </>
+      )}
     </div>
   )
 }

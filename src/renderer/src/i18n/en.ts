@@ -408,6 +408,8 @@ export const en = {
   'hands.holdFor': 'Hold for',
   'hands.seconds': '{n} s',
   'hands.dictateHint': 'Finish with a fist from the same hand, or wave its open palm twice to cancel. You can lower it while you talk.',
+  'hands.finish': 'Fist: finish',
+  'hands.wave': 'Wave twice: cancel',
   'hands.step': '{n} of {total}: {name}',
   'hands.shape.point': 'Thumb and index out',
   'hands.shape.pinchIndex': 'Thumb touching index',

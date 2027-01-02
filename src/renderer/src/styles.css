@@ -479,8 +479,15 @@ select {
 
 /* ---------- Hand mouse ---------- */
 .hands-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; align-items: start; }
-.hands-gesture { display: flex; justify-content: space-between; gap: 14px; width: calc(100% + 24px); margin: 0 -12px; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; padding: 11px 12px; border-radius: var(--radius-sm); font-size: 13.5px; transition: background 120ms ease; }
-.hands-gesture b { font-weight: 500; text-align: right; }
+.hands-gesture { display: flex; align-items: center; gap: 12px; width: calc(100% + 24px); margin: 0 -12px; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; padding: 11px 12px; border-radius: var(--radius-sm); font-size: 13.5px; transition: background 120ms ease; }
+.hands-gesture b { margin-left: auto; font-weight: 500; text-align: right; }
+.gesture-hand { --hand-fill: var(--surface); --hand-soft: var(--text-3); display: block; width: 100%; aspect-ratio: 8 / 5; border-radius: var(--radius-sm); background: var(--surface-2); }
+.hands-gesture .gesture-hand { flex: none; width: 40px; aspect-ratio: 1; margin: -4px 0; }
+.hands-gesture.unset .gesture-hand { opacity: 0.55; }
+.hands-gesture.on .gesture-hand { color: var(--text); }
+.hands-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hands-after figure { margin: 0; font-size: 12px; text-align: center; color: var(--text-2); }
+.hands-after figcaption { margin-top: 4px; }
 .hands-gesture span { color: var(--text-2); }
 .hands-gesture:not(.on):hover { background: var(--surface-2); }
 .hands-gesture:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
@@ -502,7 +509,8 @@ select {
 .hands-badge.hold { background: #15803d; }
 .hands-badge.recording, .hands-badge.turn { background: #c81e1e; }
 .hands-badge.other { background: #b45309; }
-.hands-sides { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.hands-sides { width: 100%; display: grid; grid-template-columns: 1fr 232px 1fr; gap: 28px; align-items: center; }
+.hands-sides .gesture-hand { grid-area: 1 / 2; }
 .hands-sides > div { display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .hands-steps { flex: none; width: min(1100px, 100%); min-height: 230px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .hands-steps h1 { margin: 0; font: 600 30px/1.15 var(--font-brand); }
