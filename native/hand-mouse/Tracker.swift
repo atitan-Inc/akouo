@@ -22,7 +22,7 @@ final class Tracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             guard !session.isRunning else { return }
             let cameras = AVCaptureDevice.DiscoverySession(
                 deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified).devices
-            guard let camera = cameras.first(where: { $0.localizedName == name }) ?? AVCaptureDevice.default(for: .video),
+            guard let camera = cameras.first(where: { name?.hasPrefix($0.localizedName) == true }) ?? AVCaptureDevice.default(for: .video),
                   let input = try? AVCaptureDeviceInput(device: camera) else { return say(["error": "no camera"]) }
             device = camera
             session.beginConfiguration()

@@ -46,8 +46,9 @@ export class ShapeReader {
     return row.map((v, i) => (v - this.mean[i]) / this.spread[i])
   }
 
-  private closest(hand: HandFrame): Shape | null {
-    const x = this.scale(features(hand))
+  /** The trained shape these `features` are closest to, if any is close. */
+  classify(row: number[]): Shape | null {
+    const x = this.scale(row)
     const near = this.rows
       .map((r) => ({ shape: r.shape, d: r.x.reduce((sum, v, i) => sum + (v - x[i]) ** 2, 0) }))
       .sort((a, b) => a.d - b.d)
@@ -61,7 +62,7 @@ export class ShapeReader {
    * half-closed hand looks like one overall. `firmness` above 1 asks for a closer touch.
    */
   read(hand: HandFrame, current: Shape | null, firmness = 1): Shape | null {
-    const shape = this.closest(hand)
+    const shape = this.classify(features(hand))
     const touch = shape && this.touch[shape]
     if (!touch) return shape
     const gap = shape === 'pinchIndex' ? indexGap(hand) : middleGap(hand)

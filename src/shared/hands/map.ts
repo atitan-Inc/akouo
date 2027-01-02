@@ -25,6 +25,19 @@ export interface Binding {
 export type GestureMap = Binding[]
 export type Preset = 'oneHand' | 'twoHands'
 
+/** The hand mouse part of the settings. */
+export interface HandsSettings {
+  enabled: boolean
+  steering: Side
+  preset: Preset | 'custom'
+  map: GestureMap // used when the preset is 'custom'
+  speed: number // 1 = normal
+  snap: boolean // pull the cursor onto nearby buttons and links
+  cameraName: string // '' = default camera
+}
+
+export const mapFor = (h: HandsSettings): GestureMap => (h.preset === 'custom' ? h.map : preset(h.preset, h.steering))
+
 export const other = (side: Side): Side => (side === 'left' ? 'right' : 'left')
 
 export function preset(name: Preset, steering: Side): GestureMap {

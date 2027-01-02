@@ -15,9 +15,10 @@ import { McpSection } from '../components/McpPanel'
 import { PRIVACY_URL, TERMS_URL, TRAINING_URL } from '@shared/terms'
 import { Practice } from '../components/Practice'
 import { SigningSection } from '../components/Signing'
+import { HandMouseSection } from '../components/HandMouse'
 import { UpdateRows } from '../components/Updates'
 
-export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'signing' | 'mcp' | 'account' | 'billing' | 'privacy'
+export type SettingsSection = 'general' | 'system' | 'dictation' | 'silent' | 'signing' | 'hands' | 'mcp' | 'account' | 'billing' | 'privacy'
 
 const GROUPS: { title: string; items: { id: SettingsSection; label: string; icon: Parameters<typeof Icon>[0]['name'] }[] }[] = [
   {
@@ -28,6 +29,7 @@ const GROUPS: { title: string; items: { id: SettingsSection; label: string; icon
       { id: 'dictation', label: 'Dictation', icon: 'mic' },
       { id: 'silent', label: 'Silent dictation', icon: 'eye' },
       { id: 'signing', label: 'Signing', icon: 'hand' },
+      { id: 'hands', label: 'Hand mouse', icon: 'hand' },
       { id: 'mcp', label: 'MCP', icon: 'link' }
     ]
   },
@@ -80,6 +82,7 @@ export function SettingsPage() {
         {section === 'dictation' && <DictationSection />}
         {section === 'silent' && <SilentSection go={setSection} />}
         {section === 'signing' && <SigningSection />}
+        {section === 'hands' && <HandMouseSection />}
         {section === 'mcp' && <McpSection go={setSection} />}
         {section === 'account' && <AccountSection go={setSection} />}
         {section === 'billing' && <BillingSection go={setSection} />}

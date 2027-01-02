@@ -104,9 +104,9 @@ final class Output {
         }
     }
 
-    /// Tells akouo where to draw, at most 30 times a second and only when something changed.
+    /// Tells akouo where to draw, at most 60 times a second and only when something changed.
     private func report(at t: Double) {
-        guard pointing, t - reported.at > 1 / 30 else { return }
+        guard t - heard < Self.silence, t - reported.at > 1 / 60 else { return }
         let target = magnet.target.map { [$0.frame.minX, $0.frame.minY, $0.frame.width, $0.frame.height].map { Double($0) } }
         let text = "\(position)\(target ?? [])"
         guard text != reported.text else { return }

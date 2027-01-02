@@ -121,6 +121,12 @@ export class Controller {
 
   constructor(private reader: Reader, private map: GestureMap) {}
 
+  /** What each hand is settled in, and how far it is from center, for drawing. */
+  get now(): Record<Side, { shape: Shape | null; push: [number, number]; scrolling: boolean }> {
+    const look = (h: Hand) => ({ shape: h.shape, push: offset(h), scrolling: h.thumb.mode === 'scroll' })
+    return { left: look(this.hands.left), right: look(this.hands.right) }
+  }
+
   /** Lets go of everything, for switching off or changing the map. */
   stop(): Output {
     const out = idle()

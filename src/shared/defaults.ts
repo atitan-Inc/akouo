@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
   signing: { enabled: false, hotkey: 'Control+Alt+S' },
 
+  hands: { enabled: false, steering: 'right', preset: 'twoHands', map: [], speed: 1, snap: true, cameraName: '' },
+
   cleanupMode: 'basic',
   ai: { provider: typeof process !== 'undefined' && process.platform === 'darwin' ? 'apple' : 'local', models: {}, baseUrls: {}, customPrompt: '', auto: { on: false, scope: 'device', pins: {}, excluded: [] } },
   savedKeys: {},
@@ -118,6 +120,7 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
       ...(s.silent?.hotkey === 'Alt+Shift+Space' ? { hotkey: DEFAULT_SETTINGS.silent.hotkey } : {})
     },
     signing: { ...DEFAULT_SETTINGS.signing, ...(s.signing ?? {}) },
+    hands: { ...DEFAULT_SETTINGS.hands, ...(s.hands ?? {}) },
     vocabulary: s.vocabulary ?? [],
     replacements: s.replacements ?? []
   }

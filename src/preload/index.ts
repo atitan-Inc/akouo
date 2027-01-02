@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { AutoAnswer, Available } from '@shared/auto'
 import type { AiProviderId } from '@shared/providers'
 import type { DailySummary, ExportFormat } from '@shared/summary'
+import type { HandsFrame, HandsStatus, HandsView, HandsWatch } from '@shared/hands/messages'
+import type { Samples } from '@shared/hands/shapes'
 import type { Frame, Library } from '@shared/signs/types'
 import type { RestartAnswer, RestartRefusal, UpdateStatus } from '@shared/updates'
 import type {
@@ -75,6 +77,15 @@ const api = {
     edit: (id: string, text: string): Promise<{ entry?: HistoryEntry; terms: string[] }> => ipcRenderer.invoke('history:edit', id, text),
     stats: (): Promise<Stats> => ipcRenderer.invoke('stats:get'),
     onAdded: (cb: (e: HistoryEntry) => void) => on('history:added', cb)
+  },
+  hands: {
+    status: (): Promise<HandsStatus> => ipcRenderer.invoke('hands:status'),
+    onStatus: (cb: (s: HandsStatus) => void) => on('hands:status', cb),
+    // Sends hand points here while on. 'train' also keeps the hands from controlling anything.
+    watch: (how: HandsWatch): Promise<void> => ipcRenderer.invoke('hands:watch', how),
+    onFrame: (cb: (f: HandsFrame) => void) => on('hands:frame', cb),
+    saveTraining: (samples: Samples): Promise<boolean> => ipcRenderer.invoke('hands:saveTraining', samples),
+    onView: (cb: (v: HandsView | null) => void) => on('hands:view', cb)
   },
   signs: {
     // `problem` is something to tell the person about their signs file, in plain words.

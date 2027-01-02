@@ -1,4 +1,5 @@
 // Shared types used by the main process, the preload bridge and the UI.
+import type { HandsSettings } from './hands/map'
 import type { AiProviderId, SttProviderId } from './providers'
 import type { Interval, PlanId } from './plans'
 
@@ -55,6 +56,9 @@ export interface Settings {
     enabled: boolean
     hotkey: string // start/stop shortcut for signing
   }
+
+  // Hand mouse: controls the cursor with hand gestures. Everything stays on this computer.
+  hands: HandsSettings
 
   // Cleanup
   cleanupMode: CleanupMode
