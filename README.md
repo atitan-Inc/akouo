@@ -44,7 +44,7 @@ Your dictations, audio, history and summaries stay on your computer. In the down
 
 akouo can run an MCP server on your computer, so AI tools such as Claude, Claude Code and Cursor can read your daily summaries and search what you dictated. Turn it on in Settings → MCP and copy the setup for your app. It listens on `127.0.0.1` only and needs the access key shown there.
 
-Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun` on a pull request builds a preview. To release the app, set the version in `package.json`, merge, and push a matching tag such as `v0.3.0`; it is published only if both the Mac and Windows builds pass.
+Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun(<commit id>)` on a pull request builds a preview (its Cloud Build check shows the exact text). To release the app, set the version in `package.json`, merge, and push a matching tag such as `v0.3.0`; it is published only if both the Mac and Windows builds pass.
 
 ## Quick start (from source)
 

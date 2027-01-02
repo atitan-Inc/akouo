@@ -3,7 +3,8 @@
 #
 # Triggers (atitanmaster, made by atitan-Inc/atitan-gcp infra/ci/setup-akouo-site-triggers.sh), only
 # when the website changes:
-#   akouo-site-preview : pull request to main, once an owner or collaborator comments /gcbrun
+#   akouo-site-preview : pull request to main, once an owner or collaborator comments
+#                        /gcbrun(<full commit id>); the Cloud Build check on the pull request shows the exact text
 #   akouo-site-deploy  : push to main, which puts the site live
 #
 # This repository is public. Before commenting /gcbrun on someone else's pull request, read what it

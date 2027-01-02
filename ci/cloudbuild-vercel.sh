@@ -24,7 +24,7 @@ print(next((c["id"] for c in json.load(sys.stdin) if os.environ["MARKER"] in (c.
 }
 trap 'comment ":x: **Website build failed.** $LOG_LINK"' ERR
 
-npm install -g vercel@54
+npm install -g vercel@69 # 54 cannot use a token limited to one project
 export VERCEL_ORG_ID VERCEL_PROJECT_ID
 # Run from the top of the repository: the project's own settings say the site is in site/.
 if [ -n "${CB_PR_NUMBER:-}" ]; then target=preview prod=(); else target=production prod=(--prod); fi
