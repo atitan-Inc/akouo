@@ -52,7 +52,7 @@ Your dictations, audio, history and summaries stay on your computer. In the down
 
 akouo can run an MCP server on your computer, so AI tools such as Claude, Claude Code and Cursor can read your daily summaries and search what you dictated. Turn it on in Settings → MCP and copy the setup for your app. It listens on `127.0.0.1` only and needs the access key shown there.
 
-Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun(<commit id>)` on a pull request builds a preview (its Cloud Build check shows the exact text). To release the app, set the version in `package.json`, merge, and push a matching tag such as `v0.3.0`; it is published only if both the Mac and Windows builds pass.
+Website: the landing page and akouo's small server (sign-in codes, billing) live in [`site/`](site) and are deployed on Vercel by Cloud Build ([`cloudbuild.vercel.yaml`](cloudbuild.vercel.yaml)): merging to `main` puts it live, and commenting `/gcbrun(<commit id>)` on a pull request builds a preview (its Cloud Build check shows the exact text). Versions, release notes and how to release: [AGENTS.md](AGENTS.md).
 
 ## Quick start (from source)
 
@@ -93,7 +93,7 @@ npm run dist:mac        # or dist:win / dist:linux
 
 **On a Mac without a Developer ID certificate, plain `npm run dist:mac` leaves the app unsigned, and macOS may refuse to open it:** use `npm run app:mac`, or run `npm run dist:mac -- -c.mac.identity=- -c.mac.notarize=false -c.mac.hardenedRuntime=false`.
 
-Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to a Release when you push a version tag like `v0.2.0`. GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. The Windows installer adds a desktop shortcut.
+Installers land in `dist/`. GitHub also builds the Mac installer on every push (Actions → Build Mac app → Artifacts), and attaches it to each [release](https://github.com/atitan-Inc/akouo/releases). GitHub signs and notarizes the Mac app with an Apple Developer ID when the five signing secrets are set ([how to set them](docs/signing-the-mac-app.md)); without them it is signed for one Mac only. The Windows installer adds a desktop shortcut.
 
 A version tag also attaches the files the app reads to update itself: `latest-mac.yml`, `akouo-mac-apple-silicon.zip` and its `.blockmap` for the Mac, and `latest.yml` and `akouo-windows-setup.exe.blockmap` for Windows. The build stops if one is missing, or if the tag is not `v` + the version in `package.json`. Nothing is published from a build without a tag.
 
